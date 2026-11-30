@@ -20,7 +20,7 @@
   </div>
 
   <!-- Log in / create account -->
-  <section id="auth-view" class="auth" hidden>
+  <main id="auth-view" class="auth" hidden>
     <div class="auth-hero">
       <div class="brand"><span class="brand-mark" data-icon="paw"></span><span class="brand-name">Pet Care Passport</span></div>
       <h1 class="hero-title">Every dose, every sitter, one calm place.</h1>
@@ -41,14 +41,14 @@
 
         <p id="auth-banner" class="banner" role="status" hidden></p>
 
-        <form id="login-form" role="tabpanel" aria-labelledby="tab-login" novalidate>
+        <form id="login-form" aria-labelledby="tab-login" novalidate>
           <div class="field"><label for="login-email">Email</label><input id="login-email" name="email" type="email" autocomplete="email" required></div>
           <div class="field"><label for="login-password">Password</label><input id="login-password" name="password" type="password" autocomplete="current-password" required></div>
           <p class="error" role="alert" hidden></p>
           <button type="submit" class="btn btn-primary btn-block">Log in</button>
         </form>
 
-        <form id="signup-form" role="tabpanel" aria-labelledby="tab-signup" hidden novalidate>
+        <form id="signup-form" aria-labelledby="tab-signup" hidden novalidate>
           <div class="field"><label for="signup-name">Your name</label><input id="signup-name" name="name" type="text" autocomplete="name" maxlength="40" required></div>
           <div class="field"><label for="signup-email">Email</label><input id="signup-email" name="email" type="email" autocomplete="email" required></div>
           <div class="field"><label for="signup-password">Password</label><input id="signup-password" name="password" type="password" autocomplete="new-password" minlength="8" maxlength="72" aria-describedby="pw-hint" required><p id="pw-hint" class="hint">At least 8 characters.</p></div>
@@ -66,10 +66,10 @@
       </div>
       <p class="beta-note">Early preview. Please don't enter anything you'd consider highly sensitive, and always follow your vet's guidance for your pet's care.</p>
     </div>
-  </section>
+  </main>
 
   <!-- Confirm your email -->
-  <section id="verify-view" class="center-view" hidden>
+  <main id="verify-view" class="center-view" hidden>
     <div class="verify-card">
       <div class="verify-icon" data-icon="mail"></div>
       <h1 class="serif">Check your inbox</h1>
@@ -82,7 +82,7 @@
       <p class="fine">Can't find it? Check your spam folder. The link works for 24 hours.</p>
       <button type="button" id="verify-logout" class="link-btn">Log out</button>
     </div>
-  </section>
+  </main>
 
   <!-- The app -->
   <div id="app" class="app" hidden>
