@@ -34,7 +34,7 @@ async function seedDemo(pool) {
     return petId;
   }
 
-  // entries: [status, hoursAgo, loggedByKey]
+  // entries: [status, hoursAgo, loggedByKey, optional note]
   async function med(petId, ownerKey, { name, dose, schedule, perDose = 1, total = null }, entries) {
     const used = entries.filter((e) => e[0] === "given").length * perDose;
     const remaining = total === null ? null : Math.max(total - used, 0);
@@ -43,11 +43,11 @@ async function seedDemo(pool) {
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
       [petId, name, dose, schedule, perDose, total, remaining, id[ownerKey]]
     );
-    for (const [status, hoursAgo, by] of entries) {
+    for (const [status, hoursAgo, by, note] of entries) {
       await pool.query(
-        `INSERT INTO med_logs (medication_id, status, logged_by, pills_used, logged_at)
-         VALUES ($1, $2, $3, $4, now() - ($5::int * interval '1 hour'))`,
-        [rows[0].id, status, id[by], status === "given" && total !== null ? perDose : 0, hoursAgo]
+        `INSERT INTO med_logs (medication_id, status, note, logged_by, pills_used, logged_at)
+         VALUES ($1, $2, $3, $4, $5, now() - ($6::int * interval '1 hour'))`,
+        [rows[0].id, status, note || null, id[by], status === "given" && total !== null ? perDose : 0, hoursAgo]
       );
     }
   }
@@ -56,9 +56,10 @@ async function seedDemo(pool) {
   const daily = (days, by, startHoursAgo = 3, skipEvery = 0) =>
     Array.from({ length: days }, (_, i) => [skipEvery && (i + 1) % skipEvery === 0 ? "skipped" : "given", startHoursAgo + i * 24, by(i)]);
   const twiceDaily = (days, by) => Array.from({ length: days * 2 }, (_, i) => ["given", 2 + i * 12, by(i)]);
+  const withNote = (entries, index, note) => { entries[index] = [...entries[index].slice(0, 3), note]; return entries; };
 
   const biscuit = await pet("Biscuit", "avery", ["sam"]);
-  await med(biscuit, "avery", { name: "Apoquel", dose: "16 mg tablet", schedule: "8am daily", total: 30 }, daily(11, (i) => (i % 4 === 1 ? "sam" : "avery"), 3, 6));
+  await med(biscuit, "avery", { name: "Apoquel", dose: "16 mg tablet", schedule: "8am daily", total: 30 }, withNote(daily(11, (i) => (i % 4 === 1 ? "sam" : "avery"), 3, 6), 1, "Hid it in a bit of cheese"));
   await med(biscuit, "avery", { name: "Carprofen", dose: "75 mg", schedule: "Morning and evening", total: 14 }, twiceDaily(6, (i) => (i % 5 === 2 ? "sam" : "avery")));
 
   const mochi = await pet("Mochi", "avery");
@@ -66,7 +67,7 @@ async function seedDemo(pool) {
 
   const juniper = await pet("Juniper", "jordan", ["avery"]);
   await med(juniper, "jordan", { name: "Meloxicam", dose: "0.2 ml by oral syringe", schedule: "Once a day" }, [
-    ["given", 5, "jordan"], ["given", 29, "jordan"], ["unable", 53, "avery"], ["given", 77, "avery"],
+    ["given", 5, "jordan"], ["given", 29, "jordan"], ["unable", 53, "avery", "Wouldn't take it. Will try again tonight."], ["given", 77, "avery"],
   ]);
   await med(juniper, "jordan", { name: "Probiotic chew", dose: "1 chew", schedule: "With dinner", total: 20 }, daily(4, () => "jordan", 20));
 

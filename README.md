@@ -18,7 +18,9 @@ each dose was given, skipped, or couldn't be given, and the pill count goes down
 - **Pets and medications.** Owners add pets and medications (dose, schedule, pills per dose, bottle size), edit or delete them, and start a new bottle when it is refilled.
 - **Dose log.** Owners and sitters record *Given*, *Skipped* or *Couldn't give*. "Given" subtracts pills inside a database transaction, so two people tapping at once can't miscount. The latest entry can be **undone** (owners any time; sitters for their own entry within an hour), which restores the pills.
 - **Care team.** Owners invite sitters with single-use codes that expire after 7 days, and can remove them. Sitters can leave.
-- **Low-pill warnings** when a bottle is nearly empty.
+- **Low-pill warnings.** Each medication shows about how many days are left (when its schedule says how often, like "twice a day"), and a banner appears when a bottle is a week or less from empty.
+- **Dose notes.** An optional note on each entry, like "with food", shown in the history.
+- **First-run guide.** New accounts see a short three-step guide.
 - **Feedback button.** Anyone logged in can send feedback, saved for the app's owner to read.
 - **Appearance.** Light by default, with Dark and "Match my device" in Settings. Works on phones.
 - **Email confirmation (optional).** Single-use, 24-hour links through Resend or Brevo. It is switched off with `REQUIRE_EMAIL_VERIFICATION=false`, and can be turned on whenever email is set up.
@@ -77,6 +79,7 @@ ORDER BY f.created_at DESC;
 - `schema.sql` schema for a **new** database
 - `migrations/` one-off upgrade scripts for an **existing** database. Run them in the Neon SQL Editor, in date order, before deploying the matching code
 - `scripts/seed-demo.js` demo data (`npm run demo:seed`)
+- `scripts/reset-password.js` sets a new password for a locked-out account (`npm run reset-password`)
 - `test/` automated tests (`npm test`)
 
 ## Security notes
@@ -84,10 +87,11 @@ ORDER BY f.created_at DESC;
 - Every pet-related request checks the person's role for that pet on the server. A role chosen at sign-up is only a preference. Strangers get "not found", so they can't tell a pet exists.
 - Login, sign-up, confirmation, invite codes and feedback are rate limited; cross-site writes are blocked; request sizes are capped.
 - A strict Content-Security-Policy is sent with every page, and nothing is loaded from third parties.
+- Accessibility: the pages were checked with an automated tool (axe) in light and dark themes with no remaining issues, and dialogs can be used by keyboard.
 - Medication data is sensitive. This is an early preview and not medical advice.
 
 ## Known limitations
-- No password reset yet (it needs email set up first).
+- No self-service password reset yet (it needs email set up first). In the meantime the owner of the app can reset an account with `npm run reset-password -- someone@example.com --confirm`, which prints a new password. Without `--confirm` it only checks that the account exists.
 - Dose schedules are free text, so there are no reminders or "next dose due" yet.
 - Undoing an entry deletes it (there is no audit trail of undone entries).
 - Pet photos, species and vet details are not stored yet.

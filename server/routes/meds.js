@@ -55,7 +55,7 @@ router.post("/:id/logs", async (req, res) => {
   if (!STATUSES.includes(b.status)) {
     return res.status(400).json({ error: "Invalid status" });
   }
-  const note = b.note ? String(b.note).trim().slice(0, 500) : null;
+  const note = b.note ? String(b.note).trim().slice(0, 500) || null : null;
 
   const client = await pool.connect();
   try {

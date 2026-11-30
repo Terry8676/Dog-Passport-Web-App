@@ -262,10 +262,10 @@ input:focus-visible { outline: none; border-color: var(--focus); box-shadow: 0 0
 .dot.skipped { background: var(--border-strong); }
 .dot.unable { background: var(--warm-bar); }
 .empty { text-align: center; padding: 32px 16px; }
-.empty h2 { font-size: 26px; margin-bottom: 8px; }
+.empty h1, .empty h2 { font-size: 26px; margin-bottom: 8px; }
 .empty p { color: var(--muted); max-width: 44ch; margin: 0 auto 18px; }
 .empty .row { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
-.empty-art { width: 64px; height: 64px; border-radius: 50%; background: var(--accent-soft); color: var(--accent-text); align-items: center; justify-content: center; margin: 0 auto 16px; }
+.empty-art { display: flex; width: 64px; height: 64px; border-radius: 50%; background: var(--accent-soft); color: var(--accent-text); align-items: center; justify-content: center; margin: 0 auto 16px; }
 .empty-art svg { width: 30px; height: 30px; }
 
 /* ---------- Dialog ---------- */
@@ -334,3 +334,15 @@ textarea:focus-visible { outline: none; border-color: var(--focus); box-shadow: 
 .feedback-btn { width: 100%; margin-bottom: 10px; justify-content: flex-start; }
 .feedback-btn svg { width: 16px; height: 16px; }
 .kind-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+/* low-pill warning, dose notes, first-run steps */
+.notice.warn { display: flex; align-items: center; gap: 10px; font-weight: 600; }
+.notice.warn svg { flex: none; }
+.low-note.urgent { color: var(--warm); text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
+.note-field { display: block; }
+.note-input { width: 100%; }
+.history li .log-note { flex-basis: 100%; padding-left: 18px; color: var(--text); font-style: italic; overflow-wrap: anywhere; }
+.steps { list-style: none; counter-reset: step; margin: 0 auto 20px; padding: 0; max-width: 44ch; display: grid; gap: 12px; text-align: left; }
+.steps li { counter-increment: step; display: flex; align-items: flex-start; gap: 12px; color: var(--text); }
+.steps li::before { content: counter(step); flex: none; width: 28px; height: 28px; border-radius: 50%; background: var(--accent-soft); color: var(--accent-text); font-weight: 700; font-size: 14px; display: flex; align-items: center; justify-content: center; }
+.steps li span { padding-top: 3px; }

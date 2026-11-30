@@ -460,20 +460,57 @@
     }
   }
 
+  // How many doses a day a free-text schedule means, or null when we can't tell.
+  function dosesPerDay(schedule) {
+    const t = String(schedule || "").toLowerCase();
+    if (/\b(week|weekly|monthly|other day|prn|as needed)\b/.test(t)) return null;
+    if (/\b(four|4)\s*(times|x)\b|\bqid\b/.test(t)) return 4;
+    if (/\b(three|3)\s*(times|x)\b|\btid\b|every 8 hours/.test(t)) return 3;
+    if (/\b(twice|two times|2 times|2x|bid)\b|morning and (evening|night)|every 12 hours/.test(t)) return 2;
+    if (/\b(once|daily|every day|each day|1x|qd|a day|per day|nightly|bedtime|breakfast|dinner|morning|evening|at night)\b/.test(t)) return 1;
+    return null;
+  }
+
+  // Where a medication's bottle stands: doses left, days left (when the schedule says how
+  // often), and whether to warn. Warns at 7 days left, or 7 doses when the schedule is unclear.
+  function refillInfo(m) {
+    if (m.pills_total === null || m.pills_remaining === null) return { tracked: false };
+    const dosesLeft = Math.floor(m.pills_remaining / Math.max(1, m.pills_per_dose));
+    const perDay = dosesPerDay(m.schedule);
+    const days = perDay ? Math.floor(dosesLeft / perDay) : null;
+    const out = m.pills_remaining === 0;
+    const low = out || (days !== null ? days <= 7 : dosesLeft <= 7);
+    const urgent = out || (days !== null ? days <= 3 : dosesLeft <= 3);
+    return { tracked: true, dosesLeft, days, low, urgent, out };
+  }
+
+  function leftText(info) {
+    const doses = `${info.dosesLeft} dose${info.dosesLeft === 1 ? "" : "s"}`;
+    if (info.days === null) return `About ${doses} left`;
+    if (info.days === 0) return `Less than a day left (${doses})`;
+    return `About ${info.days} day${info.days === 1 ? "" : "s"} left (${doses})`;
+  }
+
+  function steps(items) {
+    return h("ol", { class: "steps" }, ...items.map((t) => h("li", {}, h("span", { text: t }))));
+  }
+
   function emptyState() {
     const owner = state.mode === "owner";
     const box = h("div", { class: "card empty" });
     box.append(h("div", { class: "empty-art" }, icon("paw", 30)));
     if (owner) {
       box.append(
-        h("h2", { text: `Welcome, ${firstName(state.user.name)}` }),
-        h("p", { text: "Add your pet to start tracking medications and pill counts. You can invite a sitter whenever you're ready." }),
-        h("div", { class: "row" }, h("button", { type: "button", class: "btn btn-primary", onClick: addDog }, icon("plus"), "Add a pet"))
+        h("h1", { text: `Welcome, ${firstName(state.user.name)}` }),
+        h("p", { text: "Here's how it works. It takes about a minute to set up." }),
+        steps(["Add your pet", "Add each medication and how many pills are in the bottle", "Invite a sitter with a one-time code so they can log doses too"]),
+        h("div", { class: "row" }, h("button", { type: "button", class: "btn btn-primary", onClick: addDog }, icon("plus"), "Add your first pet"))
       );
     } else {
       box.append(
-        h("h2", { text: "No pets to look after yet" }),
-        h("p", { text: "Ask a pet's owner for a one-time invite code. Once you join, you'll see their medications and can log every dose." }),
+        h("h1", { text: "No pets to look after yet" }),
+        h("p", { text: "Here's how it works." }),
+        steps(["Ask the pet's owner for a one-time invite code", "Enter it with “Join with a code”", "You'll see the medications and can log every dose. The owner sees it right away"]),
         h("div", { class: "row" }, h("button", { type: "button", class: "btn btn-primary", onClick: joinWithCode }, icon("key"), "Join with a code"))
       );
     }
@@ -531,6 +568,17 @@
 
     if (!owner) {
       parts.push(h("div", { class: "notice", text: `You're a sitter for ${dog.name}. You can see everything and log doses. Only the owner can add medications, change pill counts, or invite and remove people.` }));
+    }
+
+    const lowMeds = meds.filter((m) => refillInfo(m).low);
+    if (lowMeds.length) {
+      const names = lowMeds.map((m) => m.name).join(", ");
+      const out = lowMeds.some((m) => refillInfo(m).out);
+      parts.push(
+        h("div", { class: "notice warn", role: "status" }, icon("alert", 18),
+          h("span", { text: `${names} ${lowMeds.length === 1 ? "is" : "are"} ${out ? "low or out" : "running low"}. ${owner ? "Time to refill and start a new bottle." : `Let ${dog.name}'s owner know.`}` })
+        )
+      );
     }
 
     if (owner && state.code && state.code.dogId === id) {
@@ -594,25 +642,26 @@
     }
     card.append(top);
 
-    const tracked = m.pills_total !== null && m.pills_remaining !== null;
-    if (tracked) {
-      const perDose = Math.max(1, m.pills_per_dose);
-      const dosesLeft = Math.floor(m.pills_remaining / perDose);
-      const low = dosesLeft <= 7;
+    const info = refillInfo(m);
+    if (info.tracked) {
       const fill = h("div");
       fill.style.width = (m.pills_total > 0 ? Math.round((m.pills_remaining / m.pills_total) * 100) : 0) + "%";
       card.append(
         h("div", { class: "pill-line" },
           h("strong", { text: `${m.pills_remaining} of ${m.pills_total} pills left` }),
-          h("span", { text: `About ${dosesLeft} dose${dosesLeft === 1 ? "" : "s"}` })
+          h("span", { text: info.out ? "None left" : leftText(info) })
         ),
-        h("div", { class: "bar" + (low ? " low" : ""), role: "img", "aria-label": `${m.pills_remaining} of ${m.pills_total} pills left` }, fill)
+        h("div", { class: "bar" + (info.low ? " low" : ""), role: "img", "aria-label": `${m.pills_remaining} of ${m.pills_total} pills left` }, fill)
       );
-      if (m.pills_remaining === 0) card.append(h("p", { class: "low-note" }, icon("alert", 18), "Out of pills. Time to refill."));
-      else if (low) card.append(h("p", { class: "low-note" }, icon("alert", 18), `Running low. Time to refill soon.`));
+      if (info.out) card.append(h("p", { class: "low-note urgent" }, icon("alert", 18), "Out of pills. Time to refill."));
+      else if (info.low) card.append(h("p", { class: "low-note" + (info.urgent ? " urgent" : "") }, icon("alert", 18), info.urgent ? "Almost out. Refill very soon." : "Running low. Time to refill soon."));
     } else {
       card.append(h("p", { class: "med-meta", text: "Pill count isn't tracked for this medication." }));
     }
+
+    const noteId = "note-" + m.id;
+    const noteInput = h("input", { id: noteId, class: "note-input", type: "text", maxlength: "200", autocomplete: "off", placeholder: "Add a note (optional), like “with food”" });
+    card.append(h("div", { class: "note-field" }, h("label", { class: "sr", for: noteId, text: `Note for ${m.name} (optional)` }), noteInput));
 
     const actions = h("div", { class: "actions" });
     ["given", "skipped", "unable"].forEach((s) => {
@@ -624,7 +673,7 @@
             const buttons = actions.querySelectorAll("button");
             buttons.forEach((x) => (x.disabled = true));
             try {
-              await send(`/api/meds/${m.id}/logs`, { status: s });
+              await send(`/api/meds/${m.id}/logs`, { status: s, note: noteInput.value.trim() });
               toast(`${m.name}: ${STATUS[s].toLowerCase()} logged`);
               await renderDog();
             } catch (err) {
@@ -649,7 +698,8 @@
             h("span", { class: "dot " + l.status, "aria-hidden": "true" }),
             h("span", { class: "what", text: STATUS[l.status] || cap(l.status) }),
             h("span", { text: `${when(l.logged_at)} · ${l.logged_by_name || "a former member"}` }),
-            l.can_undo ? h("button", { type: "button", class: "btn btn-ghost btn-sm undo", onClick: () => undoEntry(m, l) }, "Undo") : null
+            l.can_undo ? h("button", { type: "button", class: "btn btn-ghost btn-sm undo", onClick: () => undoEntry(m, l) }, "Undo") : null,
+            l.note ? h("span", { class: "log-note", text: l.note }) : null
           )
         )
       );
