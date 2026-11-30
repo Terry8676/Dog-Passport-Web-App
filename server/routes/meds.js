@@ -9,7 +9,7 @@ function notFound(res) {
   return res.status(404).json({ error: "Medication not found" });
 }
 
-// History for one medication (any member of its dog)
+// History for one medication (any member of its pet record)
 router.get("/:id/logs", async (req, res) => {
   const medId = toId(req.params.id);
   if (!medId) return notFound(res);
