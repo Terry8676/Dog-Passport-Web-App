@@ -1,76 +1,161 @@
+const crypto = require("crypto");
 const express = require("express");
 const bcrypt = require("bcryptjs");
-const jwt = require("jsonwebtoken");
 const pool = require("../db");
-const { requireAuth } = require("../auth");
+const { appUrl } = require("../config");
+const { startSession, endSession, requireUser } = require("../auth");
+const { sendMail, verificationEmail } = require("../mail");
+const { limits } = require("../security");
+
 const router = express.Router();
 
-function startSession(res, user) {
-  const token = jwt.sign(
-    { id: user.id, email: user.email },
-    process.env.JWT_SECRET,
-    { expiresIn: "7d" }
-  );
-  res.cookie("token", token, {
-    httpOnly: true,
-    sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
-    maxAge: 7 * 24 * 60 * 60 * 1000,
-  });
-}
+const COOLDOWN_SECONDS = 60;
+// Compared against when an email isn't registered, so login takes the same time either way.
+const DUMMY_HASH = bcrypt.hashSync("not-a-real-password", 10);
 
-router.post("/signup", async (req, res) => {
-  const email = (req.body.email || "").trim().toLowerCase();
-  const password = req.body.password || "";
-  if (!email.includes("@")) {
-    return res.status(400).json({ error: "Enter a valid email" });
-  }
-  if (password.length < 8) {
-    return res.status(400).json({ error: "Password must be at least 8 characters" });
-  }
-  try {
-    const hash = await bcrypt.hash(password, 10);
-    const { rows } = await pool.query(
-      "INSERT INTO users (email, password_hash) VALUES ($1, $2) RETURNING id, email",
-      [email, hash]
-    );
-    startSession(res, rows[0]);
-    res.status(201).json(rows[0]);
-  } catch (err) {
-    if (err.code === "23505") {
-      return res.status(409).json({ error: "That email is already registered" });
-    }
-    console.error(err);
-    res.status(500).json({ error: "Could not create account" });
-  }
+const sha256 = (value) => crypto.createHash("sha256").update(value).digest("hex");
+const body = (req) => (req.body && typeof req.body === "object" && !Array.isArray(req.body) ? req.body : {});
+const cleanName = (v) => String(v ?? "").replace(/[\u0000-\u001f\u007f]/g, "").replace(/\s+/g, " ").trim();
+const validEmail = (e) => e.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
+
+const profile = (u) => ({
+  id: u.id,
+  email: u.email,
+  name: u.name,
+  verified: u.verified,
+  is_owner: u.isOwner,
+  is_sitter: u.isSitter,
 });
 
-router.post("/login", async (req, res) => {
-  const email = (req.body.email || "").trim().toLowerCase();
-  const password = req.body.password || "";
-  if (!email || !password) {
-    return res.status(400).json({ error: "Email and password are required" });
-  }
+// Creates a fresh single-use token and emails it. At most one email per minute per account.
+// Returns "sent", "cooldown" or "failed".
+async function issueVerification(user) {
+  const token = crypto.randomBytes(32).toString("hex");
+  const { rows } = await pool.query(
+    `UPDATE users
+     SET verify_token_hash = $2, verify_expires_at = now() + interval '24 hours', verify_sent_at = now()
+     WHERE id = $1 AND email_verified_at IS NULL
+       AND (verify_sent_at IS NULL OR verify_sent_at < now() - make_interval(secs => $3))
+     RETURNING id`,
+    [user.id, sha256(token), COOLDOWN_SECONDS]
+  );
+  if (!rows[0]) return "cooldown";
   try {
-    const { rows } = await pool.query("SELECT * FROM users WHERE email = $1", [email]);
-    const user = rows[0];
-    const ok = user && (await bcrypt.compare(password, user.password_hash));
-    if (!ok) return res.status(401).json({ error: "Wrong email or password" });
-    startSession(res, user);
-    res.json({ id: user.id, email: user.email });
+    await sendMail({ to: user.email, ...verificationEmail(user.name, `${appUrl()}/?verify=${token}`) });
+    return "sent";
   } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: "Could not log in" });
+    console.error("Could not send verification email:", err.message);
+    // Let them retry right away instead of waiting out the cooldown.
+    await pool.query("UPDATE users SET verify_sent_at = NULL WHERE id = $1", [user.id]);
+    return "failed";
   }
+}
+
+router.post("/signup", limits.signup, async (req, res) => {
+  const b = body(req);
+  const email = String(b.email ?? "").trim().toLowerCase();
+  const name = cleanName(b.name);
+  const password = typeof b.password === "string" ? b.password : "";
+  const isOwner = b.is_owner === true;
+  const isSitter = b.is_sitter === true;
+
+  if (!validEmail(email)) return res.status(400).json({ error: "Enter a valid email" });
+  if (!name || name.length > 40) return res.status(400).json({ error: "Enter your name (40 characters max)" });
+  if (password.length < 8) return res.status(400).json({ error: "Password must be at least 8 characters" });
+  if (password.length > 72) return res.status(400).json({ error: "Password must be 72 characters or fewer" });
+  if (!isOwner && !isSitter) return res.status(400).json({ error: "Choose how you will use the app" });
+
+  let id;
+  try {
+    const passwordHash = await bcrypt.hash(password, 10);
+    const { rows } = await pool.query(
+      `INSERT INTO users (email, password_hash, display_name, is_owner, is_sitter)
+       VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+      [email, passwordHash, name, isOwner, isSitter]
+    );
+    id = rows[0].id;
+  } catch (err) {
+    if (err.code === "23505") return res.status(409).json({ error: "That email is already registered" });
+    throw err;
+  }
+
+  const user = { id, email, name, verified: false, isOwner, isSitter };
+  const result = await issueVerification(user);
+  startSession(res, id);
+  res.status(201).json({ ...profile(user), email_sent: result === "sent" });
+});
+
+router.post("/login", limits.login, async (req, res) => {
+  const b = body(req);
+  const email = String(b.email ?? "").trim().toLowerCase();
+  const password = typeof b.password === "string" ? b.password : "";
+  if (!email || !password) return res.status(400).json({ error: "Email and password are required" });
+
+  const { rows } = await pool.query(
+    `SELECT id, email, display_name, password_hash, email_verified_at, is_owner, is_sitter
+     FROM users WHERE email = $1`,
+    [email]
+  );
+  const u = rows[0];
+  const ok = await bcrypt.compare(password.slice(0, 200), u ? u.password_hash : DUMMY_HASH);
+  if (!u || !ok) return res.status(401).json({ error: "Wrong email or password" });
+
+  startSession(res, u.id);
+  res.json(profile({ id: u.id, email: u.email, name: u.display_name, verified: Boolean(u.email_verified_at), isOwner: u.is_owner, isSitter: u.is_sitter }));
 });
 
 router.post("/logout", (req, res) => {
-  res.clearCookie("token");
+  endSession(res);
   res.json({ ok: true });
 });
 
-router.get("/me", requireAuth, (req, res) => {
-  res.json({ id: req.user.id, email: req.user.email });
+// Works with or without a session: the emailed link is the proof.
+router.post("/verify", limits.verify, async (req, res) => {
+  const token = body(req).token;
+  if (typeof token !== "string" || !/^[a-f0-9]{64}$/.test(token)) {
+    return res.status(400).json({ error: "This link is invalid or has expired. Request a new one." });
+  }
+  const { rows } = await pool.query(
+    `UPDATE users
+     SET email_verified_at = now(), verify_token_hash = NULL, verify_expires_at = NULL
+     WHERE verify_token_hash = $1 AND verify_expires_at > now()
+     RETURNING id`,
+    [sha256(token)]
+  );
+  if (!rows[0]) return res.status(400).json({ error: "This link is invalid or has expired. Request a new one." });
+  res.json({ ok: true });
+});
+
+router.post("/resend", limits.resend, requireUser, async (req, res) => {
+  if (req.user.verified) return res.json({ ok: true, already_verified: true });
+  const result = await issueVerification(req.user);
+  if (result === "failed") {
+    return res.status(502).json({ error: "We couldn't send the email right now. Please try again in a minute." });
+  }
+  if (result === "cooldown") {
+    const { rows } = await pool.query(
+      `SELECT GREATEST(1, CEIL(EXTRACT(EPOCH FROM (verify_sent_at + make_interval(secs => $2) - now()))))::int AS wait
+       FROM users WHERE id = $1`,
+      [req.user.id, COOLDOWN_SECONDS]
+    );
+    const wait = rows[0] ? rows[0].wait : COOLDOWN_SECONDS;
+    res.set("Retry-After", String(wait));
+    return res.status(429).json({ error: `Please wait ${wait} seconds before requesting another email.`, retry_after: wait });
+  }
+  res.json({ ok: true });
+});
+
+router.get("/me", requireUser, (req, res) => res.json(profile(req.user)));
+
+router.patch("/me", requireUser, async (req, res) => {
+  const b = body(req);
+  const name = b.name === undefined ? req.user.name : cleanName(b.name);
+  const isOwner = b.is_owner === undefined ? req.user.isOwner : b.is_owner === true;
+  const isSitter = b.is_sitter === undefined ? req.user.isSitter : b.is_sitter === true;
+  if (!name || name.length > 40) return res.status(400).json({ error: "Enter your name (40 characters max)" });
+  if (!isOwner && !isSitter) return res.status(400).json({ error: "Keep at least one role selected" });
+  await pool.query("UPDATE users SET display_name = $2, is_owner = $3, is_sitter = $4 WHERE id = $1", [req.user.id, name, isOwner, isSitter]);
+  res.json(profile({ ...req.user, name, isOwner, isSitter }));
 });
 
 module.exports = router;

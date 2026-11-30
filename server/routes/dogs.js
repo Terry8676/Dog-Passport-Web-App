@@ -43,6 +43,13 @@ router.post("/", async (req, res) => {
   if (!name || name.length > 60) {
     return res.status(400).json({ error: "Enter a dog name (60 characters max)" });
   }
+  const owned = await pool.query(
+    "SELECT count(*)::int AS n FROM dog_members WHERE user_id = $1 AND role = 'owner'",
+    [req.user.id]
+  );
+  if (owned.rows[0].n >= 20) {
+    return res.status(400).json({ error: "You've reached the limit of 20 dogs" });
+  }
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
@@ -54,6 +61,7 @@ router.post("/", async (req, res) => {
       "INSERT INTO dog_members (dog_id, user_id, role) VALUES ($1, $2, 'owner')",
       [dog.rows[0].id, req.user.id]
     );
+    await client.query("UPDATE users SET is_owner = true WHERE id = $1", [req.user.id]);
     await client.query("COMMIT");
     res.status(201).json({ ...dog.rows[0], role: "owner" });
   } catch (err) {
@@ -70,11 +78,13 @@ router.get("/:id/members", async (req, res) => {
   if (!a) return;
   try {
     const { rows } = await pool.query(
-      `SELECT u.id, u.email, dm.role, dm.joined_at
+      `SELECT u.id, u.display_name AS name,
+              CASE WHEN $2::text = 'owner' THEN u.email END AS email,
+              dm.role, dm.joined_at
        FROM dog_members dm JOIN users u ON u.id = dm.user_id
        WHERE dm.dog_id = $1
-       ORDER BY (dm.role = 'owner') DESC, u.email`,
-      [a.dogId]
+       ORDER BY (dm.role = 'owner') DESC, u.display_name`,
+      [a.dogId, a.role]
     );
     res.json(rows);
   } catch (err) {
@@ -90,6 +100,13 @@ router.post("/:id/invites", async (req, res) => {
     return res.status(403).json({ error: "Only the owner can invite sitters" });
   }
   try {
+    const active = await pool.query(
+      "SELECT count(*)::int AS n FROM invites WHERE dog_id = $1 AND used_at IS NULL AND expires_at > now()",
+      [a.dogId]
+    );
+    if (active.rows[0].n >= 10) {
+      return res.status(429).json({ error: "You already have 10 unused codes. Wait for one to expire or be used." });
+    }
     const code = crypto.randomBytes(5).toString("hex").toUpperCase();
     const { rows } = await pool.query(
       `INSERT INTO invites (code, dog_id, created_by, expires_at)
@@ -162,6 +179,10 @@ router.post("/:id/meds", async (req, res) => {
     return res.status(400).json({ error: "Pill counts must be whole numbers" });
   }
   try {
+    const count = await pool.query("SELECT count(*)::int AS n FROM medications WHERE dog_id = $1", [a.dogId]);
+    if (count.rows[0].n >= 50) {
+      return res.status(400).json({ error: "This dog already has 50 medications" });
+    }
     const { rows } = await pool.query(
       `INSERT INTO medications
          (dog_id, name, dose, schedule, pills_per_dose, pills_total, pills_remaining, created_by)

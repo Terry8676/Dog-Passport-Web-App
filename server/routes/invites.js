@@ -38,6 +38,7 @@ router.post("/redeem", async (req, res) => {
       "INSERT INTO dog_members (dog_id, user_id, role) VALUES ($1, $2, 'sitter')",
       [dog_id, req.user.id]
     );
+    await client.query("UPDATE users SET is_sitter = true WHERE id = $1", [req.user.id]);
     await client.query(
       "UPDATE invites SET used_at = now(), used_by = $2 WHERE code = $1",
       [code, req.user.id]

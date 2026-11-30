@@ -1,0 +1,37 @@
+const { describe, it, before } = require("node:test");
+const assert = require("node:assert/strict");
+const { newDb } = require("./helpers/setup");
+
+describe("2026-11-29 migration on a production-shaped database", () => {
+  let db;
+  before(async () => {
+    db = await newDb(["test/fixtures/legacy-schema.sql"]);
+    await db.exec(`
+      INSERT INTO users (email, password_hash) VALUES ('alice@example.com','x'), ('sam@example.com','x'), ('pat@example.com','x');
+      INSERT INTO dogs (name, owner_id) VALUES ('Buddy', 1);
+      INSERT INTO dog_members VALUES (1,1,'owner'), (1,2,'sitter');
+      INSERT INTO medications (name, dog_id) VALUES ('Apoquel', 1);
+    `);
+    await db.exec(require("node:fs").readFileSync("migrations/2026-11-29_verification_and_roles.sql", "utf8"));
+  });
+
+  it("keeps every existing account usable (verified, with a name)", async () => {
+    const { rows } = await db.query("SELECT email, display_name, email_verified_at FROM users ORDER BY id");
+    assert.deepEqual(rows.map((r) => r.display_name), ["Alice", "Sam", "Pat"]);
+    assert.ok(rows.every((r) => r.email_verified_at));
+  });
+
+  it("infers roles from existing dog memberships", async () => {
+    const { rows } = await db.query("SELECT email, is_owner, is_sitter FROM users ORDER BY id");
+    assert.deepEqual(rows.map((r) => [r.is_owner, r.is_sitter]), [[true, false], [false, true], [true, false]]);
+  });
+
+  it("requires a display name from now on", async () => {
+    await assert.rejects(db.query("INSERT INTO users (email, password_hash) VALUES ('new@example.com','x')"));
+  });
+
+  it("leaves medications and dogs untouched", async () => {
+    const { rows } = await db.query("SELECT count(*)::int AS n FROM medications");
+    assert.equal(rows[0].n, 1);
+  });
+});
