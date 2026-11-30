@@ -1,4 +1,4 @@
-# Dog Care Passport
+# Pet Care Passport
 
 A web app that helps dog owners and sitters stay aligned during a stay. Owners add a dog's
 medications and pill counts; sitters log whether each dose was given, skipped, or couldn't be given.
