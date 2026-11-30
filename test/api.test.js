@@ -318,3 +318,41 @@ describe("owners and sitters", () => {
     assert.equal((await o.post(`/api/dogs/${d.id}/meds`, { name: "x".repeat(101) })).status, 400);
   });
 });
+
+describe("email confirmation switched off (REQUIRE_EMAIL_VERIFICATION=false)", () => {
+  before(() => { process.env.REQUIRE_EMAIL_VERIFICATION = "false"; });
+  after(() => { delete process.env.REQUIRE_EMAIL_VERIFICATION; });
+
+  it("reports the setting to the sign-up page", async () => {
+    const r = await agent(ctx.base).get("/api/auth/config");
+    assert.deepEqual(r.body, { verification_required: false });
+  });
+
+  it("confirms new accounts immediately and sends no email", async () => {
+    const count = outbox.length;
+    const { a, e, r } = await signup();
+    assert.equal(r.status, 201);
+    assert.equal(r.body.verified, true);
+    assert.equal(r.body.email_sent, false);
+    assert.equal(outbox.length, count);
+    assert.equal((await a.post("/api/dogs", { name: "Rex" })).status, 201);
+    const { rows } = await ctx.pool.query("SELECT email_verified_at FROM users WHERE email = $1", [e]);
+    assert.ok(rows[0].email_verified_at);
+  });
+
+  it("people who joined while it was off stay confirmed once it is switched on", async () => {
+    const { a, e } = await signup();
+    delete process.env.REQUIRE_EMAIL_VERIFICATION; // switch confirmation back on
+    try {
+      assert.equal((await a.get("/api/dogs")).status, 200);
+      assert.equal((await agent(ctx.base).post("/api/auth/login", { email: e, password: PASSWORD })).body.verified, true);
+      assert.equal((await agent(ctx.base).get("/api/auth/config")).body.verification_required, true);
+      // ...but brand-new sign-ups are asked to confirm again
+      const fresh = await signup();
+      assert.equal(fresh.r.body.verified, false);
+      assert.equal((await fresh.a.get("/api/dogs")).status, 403);
+    } finally {
+      process.env.REQUIRE_EMAIL_VERIFICATION = "false";
+    }
+  });
+});

@@ -35,9 +35,10 @@ medications and pill counts; sitters log whether each dose was given, skipped, o
 | `JWT_SECRET` | yes | Random string, 32+ characters. The server refuses to start without it |
 | `APP_URL` | in production | Your public `https://` address. Used in emailed links |
 | `NODE_ENV` | in production | Set to `production` |
-| `RESEND_API_KEY` or `BREVO_API_KEY` | in production | Email provider key |
+| `RESEND_API_KEY` or `BREVO_API_KEY` | in production, when confirmation is on | Email provider key |
 | `MAIL_FROM_EMAIL` | with Brevo, or Resend with your own domain | Verified sender address |
 | `MAIL_FROM_NAME` | no | Defaults to "Dog Care Passport" |
+| `REQUIRE_EMAIL_VERIFICATION` | no | Set to `false` to skip email confirmation (new accounts are confirmed automatically and no email is sent). Anything else keeps it on. People who joined while it was off stay confirmed |
 
 ## Project layout
 - `server/` Express app (`app.js`), routes, auth, mail, security helpers

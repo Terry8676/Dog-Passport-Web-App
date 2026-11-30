@@ -866,6 +866,10 @@
   // ---------- start ----------
 
   async function init() {
+    try {
+      const cfg = await api("/api/auth/config");
+      $("signup-fine").hidden = cfg.verification_required === false;
+    } catch {}
     const params = new URLSearchParams(location.search);
     const token = params.get("verify");
     let outcome = null; // "ok" | "bad" | null

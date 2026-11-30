@@ -1,6 +1,6 @@
 const jwt = require("jsonwebtoken");
 const pool = require("./db");
-const { isProd } = require("./config");
+const { isProd, isVerified } = require("./config");
 
 const COOKIE = "token";
 const SEVEN_DAYS = 7 * 24 * 60 * 60 * 1000;
@@ -40,7 +40,7 @@ async function loadUser(req) {
     id: u.id,
     email: u.email,
     name: u.display_name,
-    verified: Boolean(u.email_verified_at),
+    verified: isVerified(u.email_verified_at),
     isOwner: u.is_owner,
     isSitter: u.is_sitter,
   };

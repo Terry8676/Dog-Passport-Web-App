@@ -2,7 +2,7 @@ const crypto = require("crypto");
 const express = require("express");
 const bcrypt = require("bcryptjs");
 const pool = require("../db");
-const { appUrl } = require("../config");
+const { appUrl, requireVerification, isVerified } = require("../config");
 const { startSession, endSession, requireUser } = require("../auth");
 const { sendMail, verificationEmail } = require("../mail");
 const { limits } = require("../security");
@@ -51,6 +51,9 @@ async function issueVerification(user) {
   }
 }
 
+// Lets the sign-up page know whether to mention the confirmation email.
+router.get("/config", (req, res) => res.json({ verification_required: requireVerification() }));
+
 router.post("/signup", limits.signup, async (req, res) => {
   const b = body(req);
   const email = String(b.email ?? "").trim().toLowerCase();
@@ -65,13 +68,16 @@ router.post("/signup", limits.signup, async (req, res) => {
   if (password.length > 72) return res.status(400).json({ error: "Password must be 72 characters or fewer" });
   if (!isOwner && !isSitter) return res.status(400).json({ error: "Choose how you will use the app" });
 
+  // With confirmation switched off, the account is confirmed on the spot (and stays so if the
+  // switch is turned on later).
+  const needsEmail = requireVerification();
   let id;
   try {
     const passwordHash = await bcrypt.hash(password, 10);
     const { rows } = await pool.query(
-      `INSERT INTO users (email, password_hash, display_name, is_owner, is_sitter)
-       VALUES ($1, $2, $3, $4, $5) RETURNING id`,
-      [email, passwordHash, name, isOwner, isSitter]
+      `INSERT INTO users (email, password_hash, display_name, is_owner, is_sitter, email_verified_at)
+       VALUES ($1, $2, $3, $4, $5, CASE WHEN $6::boolean THEN NULL ELSE now() END) RETURNING id`,
+      [email, passwordHash, name, isOwner, isSitter, needsEmail]
     );
     id = rows[0].id;
   } catch (err) {
@@ -79,8 +85,8 @@ router.post("/signup", limits.signup, async (req, res) => {
     throw err;
   }
 
-  const user = { id, email, name, verified: false, isOwner, isSitter };
-  const result = await issueVerification(user);
+  const user = { id, email, name, verified: !needsEmail, isOwner, isSitter };
+  const result = needsEmail ? await issueVerification(user) : "skipped";
   startSession(res, id);
   res.status(201).json({ ...profile(user), email_sent: result === "sent" });
 });
@@ -101,7 +107,7 @@ router.post("/login", limits.login, async (req, res) => {
   if (!u || !ok) return res.status(401).json({ error: "Wrong email or password" });
 
   startSession(res, u.id);
-  res.json(profile({ id: u.id, email: u.email, name: u.display_name, verified: Boolean(u.email_verified_at), isOwner: u.is_owner, isSitter: u.is_sitter }));
+  res.json(profile({ id: u.id, email: u.email, name: u.display_name, verified: isVerified(u.email_verified_at), isOwner: u.is_owner, isSitter: u.is_sitter }));
 });
 
 router.post("/logout", (req, res) => {
