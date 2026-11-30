@@ -1,401 +1,905 @@
-const $ = (id) => document.getElementById(id);
-const state = { user: null, dogs: [], dogId: null, code: null };
+(function () {
+  "use strict";
 
-// ---------- helpers ----------
-
-async function api(url, options) {
-  const res = await fetch(url, options);
-  let data = {};
-  try { data = await res.json(); } catch {}
-  if (res.status === 401 && !url.startsWith("/api/auth/")) showAuth();
-  if (!res.ok) throw new Error(data.error || "Something went wrong");
-  return data;
-}
-
-function send(url, body, method = "POST") {
-  return api(url, {
-    method,
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body || {}),
-  });
-}
-
-function el(tag, cls, text) {
-  const n = document.createElement(tag);
-  if (cls) n.className = cls;
-  if (text !== undefined) n.textContent = text;
-  return n;
-}
-
-const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
-
-function when(iso) {
-  return new Date(iso).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-}
-
-// A small reusable popup form. Throw inside onSubmit to show an error.
-const dlg = $("dlg");
-const dlgForm = $("dlg-form");
-$("dlg-cancel").addEventListener("click", () => dlg.close());
-
-function openForm({ title, fields, submit, onSubmit }) {
-  $("dlg-title").textContent = title;
-  const box = $("dlg-fields");
-  box.replaceChildren();
-  fields.forEach((f) => {
-    const label = el("label", "", f.label);
-    const input = el("input");
-    input.name = f.name;
-    input.type = f.type || "text";
-    input.placeholder = f.placeholder || "";
-    input.required = !!f.required;
-    if (f.min) input.min = f.min;
-    label.append(input);
-    box.append(label);
-  });
-  $("dlg-ok").textContent = submit;
-  $("dlg-error").hidden = true;
-  dlgForm.onsubmit = async (e) => {
-    e.preventDefault();
-    try {
-      await onSubmit(Object.fromEntries(new FormData(dlgForm)));
-      dlg.close();
-    } catch (err) {
-      $("dlg-error").textContent = err.message;
-      $("dlg-error").hidden = false;
-    }
+  const $ = (id) => document.getElementById(id);
+  const state = {
+    user: null,
+    dogs: [],
+    dogId: null,
+    mode: "owner",
+    modeChosen: false,
+    lastDog: { owner: null, sitter: null },
+    code: null, // { dogId, code, expires_at } for the invite just created
+    renderSeq: 0,
   };
-  dlg.showModal();
-  box.querySelector("input")?.focus();
-}
 
-// ---------- screens ----------
+  // ---------- tiny DOM helpers (text only, never innerHTML) ----------
 
-function showAuth() {
-  $("auth-view").hidden = false;
-  $("app").hidden = true;
-  state.user = null;
-  state.dogs = [];
-  state.dogId = null;
-  state.code = null;
-}
-
-function showApp(user) {
-  state.user = user;
-  $("auth-view").hidden = true;
-  $("app").hidden = false;
-  $("user-email").textContent = user.email;
-  $("auth-form").reset();
-  loadDogs();
-}
-
-async function loadDogs() {
-  try {
-    state.dogs = await api("/api/dogs");
-  } catch (err) {
-    $("main").replaceChildren(el("p", "error", err.message));
-    return;
-  }
-  if (!state.dogs.some((d) => d.id === state.dogId)) {
-    state.dogId = state.dogs.length ? state.dogs[0].id : null;
-  }
-  renderSidebar();
-  await renderDog();
-}
-
-function renderSidebar() {
-  const list = $("dog-list");
-  list.replaceChildren();
-  if (!state.dogs.length) {
-    list.append(el("div", "side-empty", "No dogs yet. Add one, or join with a code."));
-    return;
-  }
-  state.dogs.forEach((d) => {
-    const b = el("button", "side-btn" + (d.id === state.dogId ? " active" : ""));
-    b.type = "button";
-    b.append(el("span", "", d.name), el("small", "", cap(d.role)));
-    b.addEventListener("click", () => {
-      state.dogId = d.id;
-      renderSidebar();
-      renderDog();
-    });
-    list.append(b);
-  });
-}
-
-function emptyState() {
-  const box = el("div", "card");
-  box.append(el("h1", "", "Welcome"));
-  box.append(el("p", "empty", "Add your dog to start tracking medication, or join with a code if an owner invited you as a sitter."));
-  return box;
-}
-
-async function renderDog() {
-  const main = $("main");
-  const dog = state.dogs.find((d) => d.id === state.dogId);
-  if (!dog) {
-    main.replaceChildren(emptyState());
-    return;
-  }
-  const id = dog.id;
-  const owner = dog.role === "owner";
-
-  let meds, team, logs;
-  try {
-    [meds, team] = await Promise.all([api(`/api/dogs/${id}/meds`), api(`/api/dogs/${id}/members`)]);
-    logs = await Promise.all(meds.map((m) => api(`/api/meds/${m.id}/logs`).catch(() => [])));
-  } catch (err) {
-    main.replaceChildren(el("p", "error", err.message));
-    return;
-  }
-  if (state.dogId !== id) return; // switched dogs while loading
-
-  const parts = [];
-
-  const head = el("header", "head");
-  const title = el("div", "title");
-  title.append(el("h1", "", dog.name), el("span", "chip", cap(dog.role)));
-  head.append(title);
-  if (owner) {
-    const buttons = el("div", "row");
-    const add = el("button", "", "Add medication");
-    add.addEventListener("click", () => addMedication(id));
-    const invite = el("button", "secondary", "Invite sitter");
-    invite.addEventListener("click", async () => {
-      try {
-        state.code = { dogId: id, ...(await send(`/api/dogs/${id}/invites`)) };
-        renderDog();
-      } catch (err) {
-        alert(err.message);
+  function h(tag, props, ...kids) {
+    const n = document.createElement(tag);
+    if (props) {
+      for (const [k, v] of Object.entries(props)) {
+        if (v == null || v === false) continue;
+        if (k === "class") n.className = v;
+        else if (k === "text") n.textContent = v;
+        else if (k.startsWith("on")) n.addEventListener(k.slice(2).toLowerCase(), v);
+        else if (v === true) n.setAttribute(k, "");
+        else n.setAttribute(k, v);
       }
-    });
-    buttons.append(add, invite);
-    head.append(buttons);
-  }
-  parts.push(head);
-
-  if (!owner) {
-    parts.push(el("div", "notice", `You are a sitter for ${dog.name}. You can see everything and log doses. Only the owner can add medications, change pill counts, or invite and remove people.`));
-  }
-
-  if (owner && state.code && state.code.dogId === id) {
-    const banner = el("div", "card invite");
-    banner.append(
-      el("span", "", "Give this code to your sitter. It works once and expires on " + new Date(state.code.expires_at).toLocaleDateString() + "."),
-      el("span", "code", state.code.code)
-    );
-    parts.push(banner);
-  }
-
-  const layout = el("div", "layout");
-  const medsCol = el("section", "meds");
-  if (!meds.length) {
-    const none = el("div", "card");
-    none.append(el("p", "empty", owner ? "No medications yet. Use Add medication to create the first one." : "The owner has not added any medications yet."));
-    medsCol.append(none);
-  }
-  meds.forEach((m, i) => medsCol.append(medCard(m, logs[i], owner)));
-
-  const aside = el("aside", "card team");
-  aside.append(el("h2", "", "Care team"), el("p", "meta", "Linked accounts. Sitters join with the owner's one-time code."));
-  team.forEach((p) => {
-    const row = el("div", "person");
-    row.append(el("div", "avatar", p.email[0].toUpperCase()));
-    const who = el("div", "who", p.email);
-    who.append(el("small", "", cap(p.role) + (p.id === state.user.id ? " (you)" : "")));
-    row.append(who);
-    if (owner && p.role === "sitter") {
-      const rm = el("button", "danger", "Remove");
-      rm.addEventListener("click", async () => {
-        if (!confirm(`Remove ${p.email} from ${dog.name}?`)) return;
-        try {
-          await send(`/api/dogs/${id}/members/${p.id}`, {}, "DELETE");
-          renderDog();
-        } catch (err) {
-          alert(err.message);
-        }
-      });
-      row.append(rm);
     }
-    aside.append(row);
-  });
-  if (!owner) {
-    const leave = el("button", "danger leave", "Stop sitting for this dog");
-    leave.addEventListener("click", async () => {
-      if (!confirm(`Stop sitting for ${dog.name}? You will need a new code to rejoin.`)) return;
-      try {
-        await send(`/api/dogs/${id}/members/${state.user.id}`, {}, "DELETE");
-        state.dogId = null;
-        loadDogs();
-      } catch (err) {
-        alert(err.message);
+    for (const kid of kids.flat()) if (kid != null && kid !== false) n.append(kid);
+    return n;
+  }
+
+  const SVG_NS = "http://www.w3.org/2000/svg";
+  const ICONS = {
+    paw: { fill: true, parts: [["circle", { cx: 5.5, cy: 10.5, r: 2 }], ["circle", { cx: 9.2, cy: 6, r: 2 }], ["circle", { cx: 14.8, cy: 6, r: 2 }], ["circle", { cx: 18.5, cy: 10.5, r: 2 }], ["path", { d: "M12 11.2c-2.9 0-5.6 3.1-5.6 5.5 0 1.8 1.4 2.8 3 2.8 1 0 1.7-.4 2.6-.4s1.6.4 2.6.4c1.6 0 3-1 3-2.8 0-2.4-2.7-5.5-5.6-5.5z" }]] },
+    check: { parts: [["path", { d: "M5 12.5l4.5 4.5L19 7.5" }]] },
+    mail: { parts: [["rect", { x: 3, y: 5, width: 18, height: 14, rx: 3 }], ["path", { d: "M3.8 7.5l8.2 5.8 8.2-5.8" }]] },
+    gear: { parts: [["path", { d: "M4 7h9M17 7h3M4 17h3M11 17h9" }], ["circle", { cx: 15, cy: 7, r: 2 }], ["circle", { cx: 9, cy: 17, r: 2 }]] },
+    sun: { parts: [["circle", { cx: 12, cy: 12, r: 4 }], ["path", { d: "M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4" }]] },
+    moon: { parts: [["path", { d: "M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z" }]] },
+    monitor: { parts: [["rect", { x: 3, y: 4, width: 18, height: 12, rx: 2 }], ["path", { d: "M8 20h8M12 16v4" }]] },
+    plus: { parts: [["path", { d: "M12 5v14M5 12h14" }]] },
+    copy: { parts: [["rect", { x: 9, y: 9, width: 11, height: 11, rx: 2.5 }], ["path", { d: "M5 15V6.5A2.5 2.5 0 0 1 7.5 4H15" }]] },
+    alert: { parts: [["path", { d: "M12 4l9 15.5H3z" }], ["path", { d: "M12 10v4.5M12 17.2v.1" }]] },
+    key: { parts: [["circle", { cx: 8, cy: 14, r: 4 }], ["path", { d: "M11 11l8-8M16 6l3 3" }]] },
+  };
+
+  function icon(name, size = 20) {
+    const spec = ICONS[name];
+    const svg = document.createElementNS(SVG_NS, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("width", size);
+    svg.setAttribute("height", size);
+    svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("focusable", "false");
+    if (spec.fill) svg.setAttribute("fill", "currentColor");
+    else {
+      svg.setAttribute("fill", "none");
+      svg.setAttribute("stroke", "currentColor");
+      svg.setAttribute("stroke-width", "2");
+      svg.setAttribute("stroke-linecap", "round");
+      svg.setAttribute("stroke-linejoin", "round");
+    }
+    for (const [tag, attrs] of spec.parts) {
+      const p = document.createElementNS(SVG_NS, tag);
+      for (const [k, v] of Object.entries(attrs)) p.setAttribute(k, v);
+      svg.append(p);
+    }
+    return svg;
+  }
+
+  document.querySelectorAll("[data-icon]").forEach((n) => n.replaceChildren(icon(n.dataset.icon)));
+
+  const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+  const firstName = (name) => String(name || "").trim().split(/\s+/)[0] || "there";
+  const initial = (name) => (String(name || "?").trim()[0] || "?").toUpperCase();
+  const when = (iso) => new Date(iso).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  const STATUS = { given: "Given", skipped: "Skipped", unable: "Couldn't give" };
+
+  function toast(message, kind) {
+    const t = h("div", { class: "toast" + (kind === "error" ? " error" : ""), role: kind === "error" ? "alert" : null, text: message });
+    $("toasts").append(t);
+    setTimeout(() => t.remove(), kind === "error" ? 6000 : 3500);
+  }
+
+  // ---------- talking to the server ----------
+
+  class ApiError extends Error {
+    constructor(message, status, data) {
+      super(message);
+      this.status = status;
+      this.data = data || {};
+    }
+  }
+
+  async function api(url, options) {
+    let res;
+    try {
+      res = await fetch(url, options);
+    } catch {
+      throw new ApiError("Can't reach the server. Check your connection and try again.", 0);
+    }
+    let data = {};
+    try { data = await res.json(); } catch {}
+    if (!res.ok) {
+      const isAuthForm = url === "/api/auth/login" || url === "/api/auth/signup";
+      if (res.status === 401 && state.user && !isAuthForm) {
+        showAuth({ banner: "Your session ended. Please log in again." });
+      } else if (res.status === 403 && data.code === "email_unverified" && state.user) {
+        state.user.verified = false;
+        showVerify({});
       }
-    });
-    aside.append(leave);
+      throw new ApiError(data.error || "Something went wrong. Please try again.", res.status, data);
+    }
+    return data;
   }
 
-  layout.append(medsCol, aside);
-  parts.push(layout);
-  main.replaceChildren(...parts);
-}
-
-function medCard(m, logs, owner) {
-  const card = el("article", "card med");
-
-  const top = el("div", "med-top");
-  const left = el("div");
-  left.append(el("h2", "", m.name), el("div", "meta", [m.dose, m.schedule].filter(Boolean).join(" · ") || "No dose details"));
-  const right = el("div", "pills");
-  const tracked = m.pills_total !== null && m.pills_remaining !== null;
-  right.append(el(tracked ? "span" : "span", tracked ? "pill-count" : "meta",
-    tracked ? `${m.pills_remaining} of ${m.pills_total} pills left` : "Pill count not tracked"));
-  if (owner) {
-    const refill = el("button", "secondary", "New bottle");
-    refill.addEventListener("click", () => {
-      openForm({
-        title: `New bottle of ${m.name}`,
-        fields: [{ name: "pills", label: "Pills in the bottle", type: "number", min: "1", required: true }],
-        submit: "Save",
-        onSubmit: async (v) => {
-          await send(`/api/meds/${m.id}/refill`, { pills: v.pills });
-          renderDog();
-        },
-      });
-    });
-    right.append(refill);
-  }
-  top.append(left, right);
-  card.append(top);
-
-  if (tracked) {
-    const perDose = Math.max(1, m.pills_per_dose);
-    const daysLeft = Math.floor(m.pills_remaining / perDose);
-    const low = daysLeft <= 7;
-    const bar = el("div", "bar");
-    const fill = el("div");
-    fill.style.width = (m.pills_total > 0 ? Math.round((m.pills_remaining / m.pills_total) * 100) : 0) + "%";
-    fill.style.background = low ? "#C2410C" : "#2F6F5E";
-    bar.append(fill);
-    card.append(bar);
-    if (m.pills_remaining === 0) card.append(el("div", "low", "Out of pills. Time to refill."));
-    else if (low) card.append(el("div", "low", `Running low: about ${daysLeft} dose${daysLeft === 1 ? "" : "s"} left. Time to refill.`));
+  function send(url, body, method = "POST") {
+    return api(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
   }
 
-  const msg = el("p", "error");
-  msg.hidden = true;
-  const actions = el("div", "actions");
-  ["given", "skipped", "unable"].forEach((s) => {
-    const b = el("button", s, cap(s));
-    b.addEventListener("click", async () => {
-      actions.querySelectorAll("button").forEach((x) => (x.disabled = true));
-      try {
-        await send(`/api/meds/${m.id}/logs`, { status: s });
-        renderDog();
-      } catch (err) {
-        msg.textContent = err.message;
-        msg.hidden = false;
-        actions.querySelectorAll("button").forEach((x) => (x.disabled = false));
-      }
+  // ---------- views ----------
+
+  const VIEWS = ["loading-view", "auth-view", "verify-view", "app"];
+  function showView(id) {
+    VIEWS.forEach((v) => ($(v).hidden = v !== id));
+    if (id !== "verify-view") stopCooldown();
+  }
+
+  // ----- log in / create account -----
+
+  function setTab(which) {
+    const login = which === "login";
+    $("tab-login").setAttribute("aria-selected", String(login));
+    $("tab-login").tabIndex = login ? 0 : -1;
+    $("tab-signup").setAttribute("aria-selected", String(!login));
+    $("tab-signup").tabIndex = login ? -1 : 0;
+    $("login-form").hidden = !login;
+    $("signup-form").hidden = login;
+    document.querySelectorAll("#auth-view .error").forEach((e) => (e.hidden = true));
+  }
+
+  function setBanner(el, text, warn) {
+    el.hidden = !text;
+    el.textContent = text || "";
+    el.classList.toggle("warn", Boolean(warn));
+  }
+
+  function showAuth({ banner, warn, tab } = {}) {
+    state.user = null;
+    state.dogs = [];
+    state.dogId = null;
+    state.code = null;
+    state.modeChosen = false;
+    state.lastDog = { owner: null, sitter: null };
+    $("login-form").reset();
+    $("signup-form").reset();
+    $("signup-form").elements.is_owner.checked = true;
+    setBanner($("auth-banner"), banner, warn);
+    setTab(tab || "login");
+    showView("auth-view");
+  }
+
+  document.querySelectorAll('[role="tablist"] button[id^="tab-"]').forEach((b) => {
+    b.addEventListener("click", () => {
+      setTab(b.id === "tab-login" ? "login" : "signup");
+      (b.id === "tab-login" ? $("login-email") : $("signup-name")).focus();
     });
-    actions.append(b);
+    b.addEventListener("keydown", (e) => {
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+      const next = b.id === "tab-login" ? $("tab-signup") : $("tab-login");
+      next.click();
+      next.focus();
+    });
   });
-  card.append(actions, msg);
 
-  const last = el("div", "last");
-  if (logs.length) {
-    const l = logs[0];
-    last.textContent = `Last: ${cap(l.status)} ${when(l.logged_at)} by ${l.logged_by_email || "a former member"}`;
-  } else {
-    last.textContent = "No entries yet";
+  function formError(form, message) {
+    const el = form.querySelector(".error");
+    el.textContent = message || "";
+    el.hidden = !message;
   }
-  card.append(last);
-  if (logs.length > 1) {
-    const list = el("ul", "history");
-    logs.slice(1, 5).forEach((l) =>
-      list.append(el("li", "", `${cap(l.status)}, ${when(l.logged_at)}, ${l.logged_by_email || "a former member"}`))
+
+  async function submitAuth(form, validate, path, payload) {
+    formError(form, "");
+    setBanner($("auth-banner"), "");
+    const problem = validate();
+    if (problem) return formError(form, problem);
+    const btn = form.querySelector('button[type="submit"]');
+    const label = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "One moment…";
+    try {
+      const user = await send(path, payload());
+      onSignedIn(user, { emailSent: user.email_sent, fresh: path.endsWith("signup") });
+    } catch (err) {
+      formError(form, err.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = label;
+    }
+  }
+
+  const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+  $("login-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const f = e.currentTarget;
+    submitAuth(
+      f,
+      () => (!EMAIL_RE.test(f.elements.email.value.trim()) ? "Enter a valid email address." : !f.elements.password.value ? "Enter your password." : ""),
+      "/api/auth/login",
+      () => ({ email: f.elements.email.value.trim(), password: f.elements.password.value })
     );
-    card.append(list);
-  }
-  return card;
-}
-
-// ---------- actions ----------
-
-function addMedication(dogId) {
-  openForm({
-    title: "Add a medication",
-    fields: [
-      { name: "name", label: "Medication", required: true },
-      { name: "dose", label: "Dose", placeholder: "e.g. 1 tablet" },
-      { name: "schedule", label: "Schedule", placeholder: "e.g. 8am daily" },
-      { name: "pills_total", label: "Pills in the bottle (optional)", type: "number", min: "0" },
-      { name: "pills_per_dose", label: "Pills per dose", type: "number", min: "1", placeholder: "1" },
-    ],
-    submit: "Add medication",
-    onSubmit: async (v) => {
-      await send(`/api/dogs/${dogId}/meds`, v);
-      renderDog();
-    },
   });
-}
 
-$("add-dog").addEventListener("click", () => {
-  openForm({
-    title: "Add a dog",
-    fields: [{ name: "name", label: "Dog's name", required: true }],
-    submit: "Add dog",
-    onSubmit: async (v) => {
-      const dog = await send("/api/dogs", v);
-      state.dogId = dog.id;
-      await loadDogs();
-    },
+  $("signup-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const f = e.currentTarget;
+    submitAuth(
+      f,
+      () => {
+        if (!f.elements.name.value.trim()) return "Tell us your name so sitters and owners know who you are.";
+        if (!EMAIL_RE.test(f.elements.email.value.trim())) return "Enter a valid email address.";
+        if (f.elements.password.value.length < 8) return "Your password needs at least 8 characters.";
+        if (f.elements.password.value.length > 72) return "Your password can be at most 72 characters.";
+        if (!f.elements.is_owner.checked && !f.elements.is_sitter.checked) return "Pick at least one: I own a dog, or I'm a pet sitter.";
+        return "";
+      },
+      "/api/auth/signup",
+      () => ({
+        name: f.elements.name.value.trim(),
+        email: f.elements.email.value.trim(),
+        password: f.elements.password.value,
+        is_owner: f.elements.is_owner.checked,
+        is_sitter: f.elements.is_sitter.checked,
+      })
+    );
   });
-});
 
-$("join-btn").addEventListener("click", () => {
-  openForm({
-    title: "Join with a code",
-    fields: [{ name: "code", label: "Invite code from the owner", required: true }],
-    submit: "Join",
-    onSubmit: async (v) => {
-      const dog = await send("/api/invites/redeem", v);
-      state.dogId = dog.id;
-      await loadDogs();
-    },
+  function onSignedIn(user, opts = {}) {
+    state.user = user;
+    if (!user.verified) showVerify({ emailSent: opts.emailSent, fresh: opts.fresh });
+    else showApp();
+  }
+
+  // ----- confirm your email -----
+
+  let cooldownTimer = null;
+  let cooldownEnd = 0;
+
+  function stopCooldown() {
+    clearInterval(cooldownTimer);
+    cooldownTimer = null;
+  }
+
+  function startCooldown(seconds) {
+    stopCooldown();
+    cooldownEnd = Date.now() + seconds * 1000;
+    const btn = $("verify-resend");
+    const tick = () => {
+      const left = Math.ceil((cooldownEnd - Date.now()) / 1000);
+      if (left <= 0) {
+        stopCooldown();
+        btn.disabled = false;
+        btn.textContent = "Send the email again";
+      } else {
+        btn.disabled = true;
+        btn.textContent = `Send again in ${left}s`;
+      }
+    };
+    tick();
+    cooldownTimer = setInterval(tick, 500);
+  }
+
+  function showVerify({ emailSent, fresh, banner, warn } = {}) {
+    $("verify-email").textContent = state.user ? state.user.email : "";
+    showView("verify-view");
+    const btn = $("verify-resend");
+    btn.disabled = false;
+    btn.textContent = "Send the email again";
+    if (banner) setBanner($("verify-banner"), banner, warn);
+    else if (fresh && emailSent) setBanner($("verify-banner"), "Email sent. It can take a minute to arrive.");
+    else if (fresh && emailSent === false) setBanner($("verify-banner"), "Your account is ready, but we couldn't send the email. Tap “Send the email again” to retry.", true);
+    else setBanner($("verify-banner"), "");
+    if (fresh && emailSent) startCooldown(60);
+  }
+
+  async function checkVerified({ silent } = {}) {
+    try {
+      const me = await api("/api/auth/me");
+      state.user = me;
+      if (me.verified) {
+        toast("Email confirmed. Welcome!");
+        showApp();
+      } else if (!silent) {
+        setBanner($("verify-banner"), "Not confirmed yet. Open the link in the email we sent you, then come back here.", true);
+      }
+    } catch (err) {
+      if (!silent && err.status !== 401) setBanner($("verify-banner"), err.message, true);
+    }
+  }
+
+  $("verify-check").addEventListener("click", async (e) => {
+    const b = e.currentTarget;
+    b.disabled = true;
+    await checkVerified();
+    b.disabled = false;
   });
-});
 
-// ---------- accounts ----------
+  $("verify-resend").addEventListener("click", async () => {
+    const btn = $("verify-resend");
+    btn.disabled = true;
+    btn.textContent = "Sending…";
+    try {
+      await send("/api/auth/resend");
+      setBanner($("verify-banner"), "A new link is on its way. Older links no longer work.");
+      startCooldown(60);
+    } catch (err) {
+      if (err.data && err.data.retry_after) {
+        setBanner($("verify-banner"), "We sent one a moment ago. Check your inbox, or try again shortly.", true);
+        startCooldown(err.data.retry_after);
+      } else {
+        setBanner($("verify-banner"), err.message, true);
+        btn.disabled = false;
+        btn.textContent = "Send the email again";
+      }
+    }
+  });
 
-async function authenticate(path) {
-  $("auth-error").hidden = true;
-  try {
-    showApp(await send(path, Object.fromEntries(new FormData($("auth-form")))));
-  } catch (err) {
-    $("auth-error").textContent = err.message;
-    $("auth-error").hidden = false;
+  $("verify-logout").addEventListener("click", logout);
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "visible") return;
+    if (!$("verify-view").hidden) checkVerified({ silent: true });
+    else if (!$("app").hidden && !$("dlg").open) renderDog({ silent: true });
+  });
+
+  async function logout() {
+    try { await send("/api/auth/logout"); } catch {}
+    showAuth({ banner: "You're logged out." });
   }
-}
 
-$("auth-form").addEventListener("submit", (e) => {
-  e.preventDefault();
-  authenticate("/api/auth/login");
-});
+  // ----- the app -----
 
-$("signup-btn").addEventListener("click", () => {
-  if (!$("auth-form").reportValidity()) return;
-  authenticate("/api/auth/signup");
-});
+  const dogsFor = (mode) => state.dogs.filter((d) => d.role === mode);
+  const canOwn = () => state.user.is_owner || dogsFor("owner").length > 0;
+  const canSit = () => state.user.is_sitter || dogsFor("sitter").length > 0;
 
-$("logout-btn").addEventListener("click", async () => {
-  await send("/api/auth/logout");
-  showAuth();
-});
-
-(async function init() {
-  try {
-    showApp(await api("/api/auth/me"));
-  } catch {
-    showAuth();
+  function showApp() {
+    showView("app");
+    refreshProfileChip();
+    loadDogs();
   }
+
+  function refreshProfileChip() {
+    $("profile-name").textContent = state.user.name;
+    $("profile-avatar").textContent = initial(state.user.name);
+  }
+
+  async function loadDogs() {
+    try {
+      state.dogs = await api("/api/dogs");
+    } catch (err) {
+      $("main").replaceChildren(h("p", { class: "error", text: err.message }));
+      return;
+    }
+    const owned = dogsFor("owner").length;
+    const sitting = dogsFor("sitter").length;
+    const both = canOwn() && canSit();
+
+    if (!both) state.mode = canOwn() ? "owner" : "sitter";
+    else if (!state.modeChosen) {
+      state.mode = owned || !sitting ? "owner" : "sitter";
+      state.modeChosen = true;
+    } else if (state.mode === "owner" && !owned && sitting && !state.user.is_owner) state.mode = "sitter";
+
+    selectDogForMode();
+    renderSidebar();
+    await renderDog();
+  }
+
+  function selectDogForMode() {
+    const list = dogsFor(state.mode);
+    const remembered = list.find((d) => d.id === state.lastDog[state.mode]);
+    const current = list.find((d) => d.id === state.dogId);
+    const pick = current || remembered || list[0] || null;
+    state.dogId = pick ? pick.id : null;
+    if (pick) state.lastDog[state.mode] = pick.id;
+  }
+
+  function setMode(mode) {
+    if (mode === state.mode) return;
+    state.mode = mode;
+    state.modeChosen = true;
+    state.dogId = null;
+    selectDogForMode();
+    renderSidebar();
+    renderDog();
+  }
+
+  document.querySelectorAll("#mode-switch button").forEach((b) => {
+    b.addEventListener("click", () => setMode(b.dataset.mode));
+    b.addEventListener("keydown", (e) => {
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+      const other = document.querySelector(`#mode-switch button:not([data-mode="${b.dataset.mode}"])`);
+      other.click();
+      other.focus();
+    });
+  });
+
+  function renderSidebar() {
+    const both = canOwn() && canSit();
+    $("mode-switch").hidden = !both;
+    document.querySelectorAll("#mode-switch button").forEach((b) => {
+      const on = b.dataset.mode === state.mode;
+      b.setAttribute("aria-selected", String(on));
+      b.tabIndex = on ? 0 : -1;
+    });
+    $("mode-label").hidden = both;
+    $("mode-label").textContent = state.mode === "owner" ? "My dogs" : "Dogs I'm sitting for";
+
+    const list = $("dog-list");
+    const dogs = dogsFor(state.mode);
+    list.replaceChildren();
+    if (!dogs.length) {
+      list.append(h("p", { class: "side-empty", text: state.mode === "owner" ? "No dogs yet. Add your first one below." : "Nothing here yet. Join with a code from an owner." }));
+    }
+    dogs.forEach((d) => {
+      list.append(
+        h("button", {
+          type: "button",
+          class: "dog-item",
+          "aria-current": d.id === state.dogId ? "true" : null,
+          onClick: () => {
+            state.dogId = d.id;
+            state.lastDog[state.mode] = d.id;
+            renderSidebar();
+            renderDog();
+          },
+        },
+          h("span", { class: "avatar tone-" + (d.id % 4), "aria-hidden": "true", text: initial(d.name) }),
+          h("span", { class: "text" }, h("span", { class: "dog-name", text: d.name }), h("span", { class: "dog-sub", text: d.role === "owner" ? "Yours" : "Sitting" }))
+        )
+      );
+    });
+
+    const addDogBtn = (cls) => h("button", { type: "button", class: "btn " + cls, onClick: addDog }, icon("plus"), "Add a dog");
+    const joinBtn = (cls) => h("button", { type: "button", class: "btn " + cls, onClick: joinWithCode }, icon("key"), "Join with a code");
+    const actions = $("side-actions");
+    actions.replaceChildren();
+    if (state.mode === "owner") {
+      actions.append(addDogBtn("btn-soft"));
+      if (!both) actions.append(joinBtn("btn-ghost"));
+    } else {
+      actions.append(joinBtn("btn-soft"));
+      if (!both) actions.append(addDogBtn("btn-ghost"));
+    }
+  }
+
+  function emptyState() {
+    const owner = state.mode === "owner";
+    const box = h("div", { class: "card empty" });
+    box.append(h("div", { class: "empty-art" }, icon("paw", 30)));
+    if (owner) {
+      box.append(
+        h("h2", { text: `Welcome, ${firstName(state.user.name)}` }),
+        h("p", { text: "Add your dog to start tracking medications and pill counts. You can invite a sitter whenever you're ready." }),
+        h("div", { class: "row" }, h("button", { type: "button", class: "btn btn-primary", onClick: addDog }, icon("plus"), "Add a dog"))
+      );
+    } else {
+      box.append(
+        h("h2", { text: "No dogs to look after yet" }),
+        h("p", { text: "Ask a dog's owner for a one-time invite code. Once you join, you'll see their medications and can log every dose." }),
+        h("div", { class: "row" }, h("button", { type: "button", class: "btn btn-primary", onClick: joinWithCode }, icon("key"), "Join with a code"))
+      );
+    }
+    return box;
+  }
+
+  async function renderDog({ silent } = {}) {
+    const main = $("main");
+    const dog = state.dogs.find((d) => d.id === state.dogId);
+    const seq = ++state.renderSeq;
+    if (!dog) {
+      main.replaceChildren(emptyState());
+      return;
+    }
+    const id = dog.id;
+    const owner = dog.role === "owner";
+
+    let meds, team, logs;
+    try {
+      [meds, team] = await Promise.all([api(`/api/dogs/${id}/meds`), api(`/api/dogs/${id}/members`)]);
+      logs = await Promise.all(meds.map((m) => api(`/api/meds/${m.id}/logs`).catch(() => [])));
+    } catch (err) {
+      if (seq !== state.renderSeq) return;
+      if (!silent) {
+        if (err.status === 404) {
+          // The dog is gone, or access was removed while this page was open.
+          await loadDogs();
+          return;
+        }
+        main.replaceChildren(h("p", { class: "error", text: err.message }));
+      }
+      return;
+    }
+    if (seq !== state.renderSeq) return; // switched dogs (or reloaded) while loading
+
+    const parts = [];
+
+    const actions = h("div", { class: "head-actions" });
+    if (owner) {
+      actions.append(
+        h("button", { type: "button", class: "btn btn-primary", onClick: () => addMedication(id) }, icon("plus"), "Add medication"),
+        h("button", { type: "button", class: "btn btn-ghost", onClick: () => createInvite(id) }, icon("key"), "Invite a sitter")
+      );
+    }
+    parts.push(
+      h("header", { class: "page-head" },
+        h("div", {},
+          h("div", { class: "title-row" }, h("h1", { text: dog.name }), h("span", { class: "chip" + (owner ? "" : " sitter"), text: owner ? "Your dog" : "Sitting" })),
+          h("p", { class: "page-sub", text: owner ? "Medications, pill counts and your care team." : "Log each dose as you give it. The owner sees it right away." })
+        ),
+        actions
+      )
+    );
+
+    if (!owner) {
+      parts.push(h("div", { class: "notice", text: `You're a sitter for ${dog.name}. You can see everything and log doses. Only the owner can add medications, change pill counts, or invite and remove people.` }));
+    }
+
+    if (owner && state.code && state.code.dogId === id) {
+      const exp = new Date(state.code.expires_at).toLocaleDateString([], { month: "long", day: "numeric" });
+      parts.push(
+        h("div", { class: "card invite-card" },
+          h("p", { text: `Give this code to your sitter. It works once and expires on ${exp}.` }),
+          h("div", { class: "invite-row" },
+            h("span", { class: "invite-code", text: state.code.code }),
+            h("button", { type: "button", class: "btn btn-ghost btn-sm", onClick: () => copyText(state.code.code) }, icon("copy", 16), "Copy")
+          )
+        )
+      );
+    }
+
+    const medsCol = h("section", { class: "meds", "aria-label": "Medications" });
+    if (!meds.length) {
+      medsCol.append(
+        h("div", { class: "card empty" },
+          h("h2", { text: "No medications yet" }),
+          h("p", { text: owner ? "Add the first medication to start tracking doses and pills." : "The owner hasn't added any medications yet." }),
+          owner ? h("div", { class: "row" }, h("button", { type: "button", class: "btn btn-primary", onClick: () => addMedication(id) }, icon("plus"), "Add medication")) : null
+        )
+      );
+    }
+    meds.forEach((m, i) => medsCol.append(medCard(m, logs[i], owner)));
+
+    const aside = h("aside", { class: "card team", "aria-label": "Care team" });
+    aside.append(h("h2", { text: "Care team" }), h("p", { class: "page-sub", text: owner ? "People who can see and log doses for " + dog.name + "." : "Everyone looking after " + dog.name + "." }));
+    team.forEach((p) => {
+      const who = h("div", { class: "who" }, h("span", { text: p.name + (p.id === state.user.id ? " (you)" : "") }), h("small", { text: cap(p.role) }), p.email ? h("small", { text: p.email }) : null);
+      const row = h("div", { class: "person" }, h("span", { class: "avatar sm tone-" + (p.id % 4), "aria-hidden": "true", text: initial(p.name) }), who);
+      if (owner && p.role === "sitter") {
+        row.append(h("button", { type: "button", class: "btn btn-danger btn-sm", onClick: () => removeSitter(dog, p) }, "Remove"));
+      }
+      aside.append(row);
+    });
+    if (owner && team.length === 1) {
+      aside.append(h("p", { class: "hint", text: "No sitters yet. Use “Invite a sitter” to make a one-time code." }));
+    }
+    if (!owner) {
+      aside.append(h("button", { type: "button", class: "btn btn-danger btn-sm leave", onClick: () => leaveDog(dog) }, "Stop sitting for this dog"));
+    }
+
+    parts.push(h("div", { class: "layout" }, medsCol, aside));
+    main.replaceChildren(...parts);
+  }
+
+  function medCard(m, logs, owner) {
+    const card = h("article", { class: "card med" });
+    const top = h("div", { class: "med-top" },
+      h("div", {}, h("h2", { text: m.name }), h("p", { class: "med-meta", text: [m.dose, m.schedule].filter(Boolean).join(" · ") || "No dose details" }))
+    );
+    if (owner) top.append(h("button", { type: "button", class: "btn btn-ghost btn-sm", onClick: () => newBottle(m) }, "New bottle"));
+    card.append(top);
+
+    const tracked = m.pills_total !== null && m.pills_remaining !== null;
+    if (tracked) {
+      const perDose = Math.max(1, m.pills_per_dose);
+      const dosesLeft = Math.floor(m.pills_remaining / perDose);
+      const low = dosesLeft <= 7;
+      const fill = h("div");
+      fill.style.width = (m.pills_total > 0 ? Math.round((m.pills_remaining / m.pills_total) * 100) : 0) + "%";
+      card.append(
+        h("div", { class: "pill-line" },
+          h("strong", { text: `${m.pills_remaining} of ${m.pills_total} pills left` }),
+          h("span", { text: `About ${dosesLeft} dose${dosesLeft === 1 ? "" : "s"}` })
+        ),
+        h("div", { class: "bar" + (low ? " low" : ""), role: "img", "aria-label": `${m.pills_remaining} of ${m.pills_total} pills left` }, fill)
+      );
+      if (m.pills_remaining === 0) card.append(h("p", { class: "low-note" }, icon("alert", 18), "Out of pills. Time to refill."));
+      else if (low) card.append(h("p", { class: "low-note" }, icon("alert", 18), `Running low. Time to refill soon.`));
+    } else {
+      card.append(h("p", { class: "med-meta", text: "Pill count isn't tracked for this medication." }));
+    }
+
+    const actions = h("div", { class: "actions" });
+    ["given", "skipped", "unable"].forEach((s) => {
+      actions.append(
+        h("button", {
+          type: "button",
+          class: "btn btn-" + s,
+          onClick: async () => {
+            const buttons = actions.querySelectorAll("button");
+            buttons.forEach((x) => (x.disabled = true));
+            try {
+              await send(`/api/meds/${m.id}/logs`, { status: s });
+              toast(`${m.name}: ${STATUS[s].toLowerCase()} logged`);
+              await renderDog();
+            } catch (err) {
+              toast(err.message, "error");
+              buttons.forEach((x) => (x.disabled = false));
+            }
+          },
+          text: STATUS[s],
+        })
+      );
+    });
+    card.append(actions);
+
+    const history = h("div", { class: "history" });
+    history.append(h("p", { class: "history-title", text: "Recent" }));
+    if (!logs.length) history.append(h("p", { class: "med-meta", text: "No doses logged yet." }));
+    else {
+      const ul = h("ul");
+      logs.slice(0, 4).forEach((l) =>
+        ul.append(
+          h("li", {},
+            h("span", { class: "dot " + l.status, "aria-hidden": "true" }),
+            h("span", { class: "what", text: STATUS[l.status] || cap(l.status) }),
+            h("span", { text: `${when(l.logged_at)} · ${l.logged_by_name || "a former member"}` })
+          )
+        )
+      );
+      history.append(ul);
+    }
+    card.append(history);
+    return card;
+  }
+
+  // ----- dialogs -----
+
+  const dlg = $("dlg");
+  const dlgForm = $("dlg-form");
+  $("dlg-cancel").addEventListener("click", () => dlg.close());
+  dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.close(); });
+
+  // A reusable popup. Throw inside onSubmit to show an error in the popup.
+  function openForm({ title, text, fields = [], build, submit = "Save", cancel = "Cancel", danger, onSubmit }) {
+    $("dlg-title").textContent = title;
+    $("dlg-text").textContent = text || "";
+    $("dlg-text").hidden = !text;
+    const box = $("dlg-fields");
+    box.replaceChildren();
+    fields.forEach((f, i) => {
+      const id = "dlg-f-" + i;
+      const input = h("input", { id, name: f.name, type: f.type || "text", placeholder: f.placeholder, required: f.required, min: f.min, max: f.max, maxlength: f.maxlength, autocomplete: f.autocomplete || "off", inputmode: f.inputmode, value: f.value });
+      box.append(h("div", { class: "field" }, h("label", { for: id, text: f.label }), input));
+    });
+    if (build) build(box);
+    const ok = $("dlg-ok");
+    ok.textContent = submit;
+    ok.className = "btn " + (danger ? "btn-danger" : "btn-primary");
+    ok.disabled = false;
+    $("dlg-cancel").textContent = cancel;
+    $("dlg-error").hidden = true;
+    dlgForm.onsubmit = async (e) => {
+      e.preventDefault();
+      if (!dlgForm.reportValidity()) return;
+      ok.disabled = true;
+      try {
+        await onSubmit(Object.fromEntries(new FormData(dlgForm)), dlgForm);
+        dlg.close();
+      } catch (err) {
+        $("dlg-error").textContent = err.message;
+        $("dlg-error").hidden = false;
+      } finally {
+        ok.disabled = false;
+      }
+    };
+    if (!dlg.open) dlg.showModal();
+    const first = box.querySelector("input");
+    if (first && first.type !== "checkbox" && first.type !== "radio") first.focus();
+  }
+
+  function confirmAction({ title, text, label, onConfirm }) {
+    openForm({ title, text, submit: label, danger: true, onSubmit: onConfirm });
+  }
+
+  async function copyText(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast("Code copied");
+    } catch {
+      toast("Couldn't copy automatically. Select the code and copy it.", "error");
+    }
+  }
+
+  function addDog() {
+    openForm({
+      title: "Add a dog",
+      fields: [{ name: "name", label: "Dog's name", required: true, maxlength: 60 }],
+      submit: "Add dog",
+      onSubmit: async (v) => {
+        const dog = await send("/api/dogs", { name: v.name.trim() });
+        state.user.is_owner = true;
+        state.mode = "owner";
+        state.modeChosen = true;
+        state.dogId = dog.id;
+        state.lastDog.owner = dog.id;
+        await loadDogs();
+        toast(`${dog.name} added`);
+      },
+    });
+  }
+
+  function joinWithCode() {
+    openForm({
+      title: "Join with a code",
+      text: "Enter the one-time code the owner gave you.",
+      fields: [{ name: "code", label: "Invite code", required: true, maxlength: 20, placeholder: "e.g. 3F9A1C0B7D" }],
+      submit: "Join",
+      onSubmit: async (v) => {
+        const dog = await send("/api/invites/redeem", { code: v.code });
+        state.user.is_sitter = true;
+        state.mode = "sitter";
+        state.modeChosen = true;
+        state.dogId = dog.id;
+        state.lastDog.sitter = dog.id;
+        await loadDogs();
+        toast(`You're now sitting for ${dog.name}`);
+      },
+    });
+  }
+
+  function addMedication(dogId) {
+    openForm({
+      title: "Add a medication",
+      fields: [
+        { name: "name", label: "Medication", required: true, maxlength: 100 },
+        { name: "dose", label: "Dose", placeholder: "e.g. 1 tablet", maxlength: 100 },
+        { name: "schedule", label: "Schedule", placeholder: "e.g. 8am daily", maxlength: 100 },
+        { name: "pills_total", label: "Pills in the bottle (optional)", type: "number", min: "0", max: "10000", inputmode: "numeric" },
+        { name: "pills_per_dose", label: "Pills per dose", type: "number", min: "1", max: "100", placeholder: "1", inputmode: "numeric" },
+      ],
+      submit: "Add medication",
+      onSubmit: async (v) => {
+        await send(`/api/dogs/${dogId}/meds`, v);
+        await renderDog();
+        toast("Medication added");
+      },
+    });
+  }
+
+  function newBottle(m) {
+    openForm({
+      title: `New bottle of ${m.name}`,
+      fields: [{ name: "pills", label: "Pills in the new bottle", type: "number", min: "1", max: "10000", required: true, inputmode: "numeric" }],
+      submit: "Save",
+      onSubmit: async (v) => {
+        await send(`/api/meds/${m.id}/refill`, { pills: v.pills });
+        await renderDog();
+        toast("Pill count updated");
+      },
+    });
+  }
+
+  async function createInvite(dogId) {
+    try {
+      state.code = { dogId, ...(await send(`/api/dogs/${dogId}/invites`)) };
+      await renderDog();
+    } catch (err) {
+      toast(err.message, "error");
+    }
+  }
+
+  function removeSitter(dog, person) {
+    confirmAction({
+      title: `Remove ${person.name}?`,
+      text: `${person.name} will no longer see ${dog.name}'s medications. Their past entries stay in the history.`,
+      label: "Remove",
+      onConfirm: async () => {
+        await send(`/api/dogs/${dog.id}/members/${person.id}`, {}, "DELETE");
+        await renderDog();
+        toast(`${person.name} removed`);
+      },
+    });
+  }
+
+  function leaveDog(dog) {
+    confirmAction({
+      title: `Stop sitting for ${dog.name}?`,
+      text: "You'll need a new invite code from the owner to rejoin.",
+      label: "Stop sitting",
+      onConfirm: async () => {
+        await send(`/api/dogs/${dog.id}/members/${state.user.id}`, {}, "DELETE");
+        state.dogId = null;
+        await loadDogs();
+        toast(`You're no longer sitting for ${dog.name}`);
+      },
+    });
+  }
+
+  // ----- settings -----
+
+  function openProfile() {
+    const u = state.user;
+    openForm({
+      title: "Settings",
+      submit: "Save changes",
+      fields: [{ name: "name", label: "Your name", required: true, maxlength: 40, value: u.name, autocomplete: "name" }],
+      build(box) {
+        const roleChip = (name, title, sub, checked) =>
+          h("label", { class: "role-chip" }, h("input", { type: "checkbox", name, checked }), h("span", {}, h("strong", { text: title }), h("small", { text: sub })));
+        box.append(
+          h("fieldset", { class: "field role-field" },
+            h("legend", {}, "How you use the app"),
+            h("div", { class: "role-options" },
+              roleChip("is_owner", "I own a dog", "Track medication and invite sitters", u.is_owner),
+              roleChip("is_sitter", "I'm a pet sitter", "Care for dogs you're invited to", u.is_sitter)
+            ),
+            h("p", { class: "hint", text: "Pick one or both. Access to a specific dog always comes from owning it or being invited." })
+          ),
+          h("fieldset", { class: "field" },
+            h("legend", {}, "Appearance on this device"),
+            h("div", { class: "theme-options" },
+              ...[["light", "Light", "sun"], ["dark", "Dark", "moon"], ["system", "Match my device", "monitor"]].map(([val, label, ic]) =>
+                h("label", { class: "theme-opt" },
+                  h("input", { type: "radio", name: "theme", value: val, checked: window.Theme.get() === val, onChange: () => window.Theme.set(val) }),
+                  h("span", {}, icon(ic), label)
+                )
+              )
+            )
+          ),
+          h("div", { class: "dlg-section" }, h("span", { class: "label", text: "Email" }), h("p", { class: "readonly", text: u.email })),
+          h("hr", { class: "dlg-divider" }),
+          h("button", { type: "button", class: "btn btn-ghost btn-sm", onClick: () => { dlg.close(); logout(); } }, "Log out")
+        );
+      },
+      onSubmit: async (v, form) => {
+        const isOwner = form.elements.is_owner.checked;
+        const isSitter = form.elements.is_sitter.checked;
+        if (!isOwner && !isSitter) throw new Error("Keep at least one role selected.");
+        const me = await send("/api/auth/me", { name: v.name.trim(), is_owner: isOwner, is_sitter: isSitter }, "PATCH");
+        state.user = me;
+        refreshProfileChip();
+        await loadDogs();
+        toast("Settings saved");
+      },
+    });
+  }
+
+  $("profile-btn").addEventListener("click", openProfile);
+  $("settings-btn").addEventListener("click", openProfile);
+
+  // ---------- start ----------
+
+  async function init() {
+    try {
+      const cfg = await api("/api/auth/config");
+      $("signup-fine").hidden = cfg.verification_required === false;
+    } catch {}
+    const params = new URLSearchParams(location.search);
+    const token = params.get("verify");
+    let outcome = null; // "ok" | "bad" | null
+    if (token) {
+      history.replaceState(null, "", location.pathname); // keep the token out of the address bar and history
+      try {
+        await send("/api/auth/verify", { token });
+        outcome = "ok";
+      } catch {
+        outcome = "bad";
+      }
+    }
+
+    let me = null;
+    try { me = await api("/api/auth/me"); } catch {}
+
+    if (!me) {
+      if (outcome === "ok") showAuth({ banner: "Email confirmed. Log in to get started." });
+      else if (outcome === "bad") showAuth({ banner: "That confirmation link is invalid or has expired. Log in and we'll send you a new one.", warn: true });
+      else showAuth();
+      return;
+    }
+    state.user = me;
+    if (me.verified) {
+      showApp();
+      if (outcome === "ok") toast("Email confirmed. Welcome!");
+    } else {
+      showVerify(outcome === "bad" ? { banner: "That link is invalid or has expired. We can send you a new one.", warn: true } : {});
+    }
+  }
+
+  init();
 })();

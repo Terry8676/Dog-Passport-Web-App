@@ -23,7 +23,7 @@ router.get("/:id/logs", async (req, res) => {
     if (!access.rows.length) return notFound(res);
     const { rows } = await pool.query(
       `SELECT l.id, l.status, l.note, l.pills_used, l.logged_at,
-              u.email AS logged_by_email
+              u.display_name AS logged_by_name
        FROM med_logs l
        LEFT JOIN users u ON u.id = l.logged_by
        WHERE l.medication_id = $1
@@ -89,7 +89,7 @@ router.post("/:id/logs", async (req, res) => {
 
     res.status(201).json({
       ...log.rows[0],
-      logged_by_email: req.user.email,
+      logged_by_name: req.user.name,
       pills_remaining: med.pills_remaining === null ? null : med.pills_remaining - used,
     });
   } catch (err) {

@@ -1,25 +1,21 @@
+-- Dog Care Passport: full schema for a NEW database.
+-- An existing database is upgraded with the files in migrations/ instead.
 
 CREATE TABLE users (
   id SERIAL PRIMARY KEY,
   email TEXT UNIQUE NOT NULL,
   password_hash TEXT NOT NULL,
+  display_name TEXT NOT NULL,
+  is_owner BOOLEAN NOT NULL DEFAULT false,
+  is_sitter BOOLEAN NOT NULL DEFAULT false,
+  email_verified_at TIMESTAMPTZ,
+  verify_token_hash TEXT,
+  verify_expires_at TIMESTAMPTZ,
+  verify_sent_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ DEFAULT now()
 );
+CREATE UNIQUE INDEX users_verify_token_idx ON users (verify_token_hash) WHERE verify_token_hash IS NOT NULL;
 
-ALTER TABLE medications
-  ADD COLUMN owner_id INT REFERENCES users(id) ON DELETE CASCADE;
-
-CREATE TABLE users (
-  id SERIAL PRIMARY KEY,
-  email TEXT UNIQUE NOT NULL,
-  password_hash TEXT NOT NULL,
-  created_at TIMESTAMPTZ DEFAULT now()
-);
-
-ALTER TABLE medications
-  ADD COLUMN owner_id INT REFERENCES users(id) ON DELETE CASCADE;
-
--- Sharing and pill tracking
 CREATE TABLE dogs (
   id SERIAL PRIMARY KEY,
   name TEXT NOT NULL,
@@ -34,6 +30,32 @@ CREATE TABLE dog_members (
   joined_at TIMESTAMPTZ DEFAULT now(),
   PRIMARY KEY (dog_id, user_id)
 );
+CREATE INDEX dog_members_user_idx ON dog_members (user_id);
+
+CREATE TABLE medications (
+  id SERIAL PRIMARY KEY,
+  dog_id INT REFERENCES dogs(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  dose TEXT,
+  schedule TEXT,
+  pills_per_dose INT NOT NULL DEFAULT 1,
+  pills_total INT,
+  pills_remaining INT,
+  created_by INT REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ DEFAULT now()
+);
+CREATE INDEX medications_dog_idx ON medications (dog_id);
+
+CREATE TABLE med_logs (
+  id SERIAL PRIMARY KEY,
+  medication_id INT NOT NULL REFERENCES medications(id) ON DELETE CASCADE,
+  status TEXT NOT NULL CHECK (status IN ('given', 'skipped', 'unable')),
+  note TEXT,
+  logged_by INT REFERENCES users(id) ON DELETE SET NULL,
+  pills_used INT NOT NULL DEFAULT 0,
+  logged_at TIMESTAMPTZ DEFAULT now()
+);
+CREATE INDEX med_logs_med_idx ON med_logs (medication_id, logged_at DESC);
 
 CREATE TABLE invites (
   code TEXT PRIMARY KEY,
@@ -41,34 +63,6 @@ CREATE TABLE invites (
   created_by INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   expires_at TIMESTAMPTZ NOT NULL,
   used_at TIMESTAMPTZ,
-  used_by INT REFERENCES users(id)
+  used_by INT REFERENCES users(id) ON DELETE SET NULL
 );
-
-ALTER TABLE medications
-  ADD COLUMN dog_id INT REFERENCES dogs(id) ON DELETE CASCADE,
-  ADD COLUMN pills_per_dose INT NOT NULL DEFAULT 1,
-  ADD COLUMN pills_total INT,
-  ADD COLUMN pills_remaining INT,
-  ADD COLUMN created_by INT REFERENCES users(id);
-
-ALTER TABLE medications ALTER COLUMN dog_name DROP NOT NULL;
-
-ALTER TABLE med_logs
-  ADD COLUMN logged_by INT REFERENCES users(id),
-  ADD COLUMN pills_used INT NOT NULL DEFAULT 0;
-
--- Keep history when a user is deleted
-ALTER TABLE medications
-  DROP CONSTRAINT medications_created_by_fkey,
-  ADD CONSTRAINT medications_created_by_fkey
-    FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL;
-
-ALTER TABLE med_logs
-  DROP CONSTRAINT med_logs_logged_by_fkey,
-  ADD CONSTRAINT med_logs_logged_by_fkey
-    FOREIGN KEY (logged_by) REFERENCES users(id) ON DELETE SET NULL;
-
-ALTER TABLE invites
-  DROP CONSTRAINT invites_used_by_fkey,
-  ADD CONSTRAINT invites_used_by_fkey
-    FOREIGN KEY (used_by) REFERENCES users(id) ON DELETE SET NULL;
+CREATE INDEX invites_dog_idx ON invites (dog_id);

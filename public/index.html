@@ -1,52 +1,134 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="Keep your dog's medications, pill counts and care team in one cozy place.">
   <title>Dog Care Passport</title>
+  <link rel="preload" href="fonts/fraunces.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/dm-sans.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="styles.css">
+  <script src="theme.js"></script>
 </head>
 <body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <!-- Loading -->
+  <div id="loading-view" class="loading" role="status" aria-live="polite">
+    <span class="spinner" aria-hidden="true"></span><span class="sr">Loading</span>
+  </div>
+
+  <!-- Log in / create account -->
   <section id="auth-view" class="auth" hidden>
-    <h1 class="brand">Dog Care Passport</h1>
-    <div class="card">
-      <h2>Sign in</h2>
-      <form id="auth-form">
-        <label>Email<input name="email" type="email" autocomplete="email" required></label>
-        <label>Password<input name="password" type="password" placeholder="8+ characters" autocomplete="current-password" required></label>
-        <button type="submit" class="wide">Log in</button>
-        <button type="button" id="signup-btn" class="secondary wide">Create account</button>
-      </form>
-      <p id="auth-error" class="error" hidden></p>
+    <div class="auth-hero">
+      <div class="brand"><span class="brand-mark" data-icon="paw"></span><span class="brand-name">Dog Care Passport</span></div>
+      <h1 class="hero-title">Every dose, every sitter, one calm place.</h1>
+      <p class="hero-copy">Keep medications, pill counts and care notes together, and let the people looking after your dog log what they gave.</p>
+      <ul class="hero-points">
+        <li><span data-icon="check"></span>Owners and sitters see the same up-to-date picture</li>
+        <li><span data-icon="check"></span>Pill counts that go down as doses are logged</li>
+        <li><span data-icon="check"></span>Invite a sitter with a one-time code</li>
+      </ul>
+    </div>
+
+    <div class="auth-panel">
+      <div class="auth-card">
+        <div class="tabs" role="tablist" aria-label="Account">
+          <button type="button" role="tab" id="tab-login" aria-controls="login-form" aria-selected="true">Log in</button>
+          <button type="button" role="tab" id="tab-signup" aria-controls="signup-form" aria-selected="false" tabindex="-1">Create account</button>
+        </div>
+
+        <p id="auth-banner" class="banner" role="status" hidden></p>
+
+        <form id="login-form" role="tabpanel" aria-labelledby="tab-login" novalidate>
+          <div class="field"><label for="login-email">Email</label><input id="login-email" name="email" type="email" autocomplete="email" required></div>
+          <div class="field"><label for="login-password">Password</label><input id="login-password" name="password" type="password" autocomplete="current-password" required></div>
+          <p class="error" role="alert" hidden></p>
+          <button type="submit" class="btn btn-primary btn-block">Log in</button>
+        </form>
+
+        <form id="signup-form" role="tabpanel" aria-labelledby="tab-signup" hidden novalidate>
+          <div class="field"><label for="signup-name">Your name</label><input id="signup-name" name="name" type="text" autocomplete="name" maxlength="40" required></div>
+          <div class="field"><label for="signup-email">Email</label><input id="signup-email" name="email" type="email" autocomplete="email" required></div>
+          <div class="field"><label for="signup-password">Password</label><input id="signup-password" name="password" type="password" autocomplete="new-password" minlength="8" maxlength="72" aria-describedby="pw-hint" required><p id="pw-hint" class="hint">At least 8 characters.</p></div>
+          <fieldset class="field role-field">
+            <legend>How will you use it? <span class="hint-inline">Pick one or both</span></legend>
+            <div class="role-options">
+              <label class="role-chip"><input type="checkbox" name="is_owner" checked><span><strong>I own a dog</strong><small>Track medication and invite sitters</small></span></label>
+              <label class="role-chip"><input type="checkbox" name="is_sitter"><span><strong>I'm a pet sitter</strong><small>Care for dogs you're invited to</small></span></label>
+            </div>
+          </fieldset>
+          <p class="error" role="alert" hidden></p>
+          <button type="submit" class="btn btn-primary btn-block">Create account</button>
+          <p id="signup-fine" class="fine">We'll email you a link to confirm your address.</p>
+        </form>
+      </div>
+      <p class="beta-note">Early preview. Please don't enter anything you'd consider highly sensitive, and always follow your vet's guidance for your dog's care.</p>
     </div>
   </section>
 
-  <div id="app" hidden>
-    <nav id="sidebar" aria-label="Dogs">
-      <div class="logo">Dog Care Passport</div>
-      <div class="side-label">Your dogs</div>
-      <div id="dog-list"></div>
-      <button type="button" id="add-dog" class="side-btn dashed">+ Add a dog</button>
-      <button type="button" id="join-btn" class="side-btn">Join with a code</button>
-      <div class="side-foot">
-        <div id="user-email"></div>
-        <button type="button" id="logout-btn" class="link">Log out</button>
+  <!-- Confirm your email -->
+  <section id="verify-view" class="center-view" hidden>
+    <div class="verify-card">
+      <div class="verify-icon" data-icon="mail"></div>
+      <h1 class="serif">Check your inbox</h1>
+      <p class="lede">We sent a confirmation link to <strong id="verify-email"></strong>. Open it to finish setting up your account.</p>
+      <p id="verify-banner" class="banner" role="status" hidden></p>
+      <div class="stack">
+        <button type="button" id="verify-check" class="btn btn-primary btn-block">I've confirmed my email</button>
+        <button type="button" id="verify-resend" class="btn btn-ghost btn-block">Send the email again</button>
       </div>
-    </nav>
-    <main id="main"></main>
+      <p class="fine">Can't find it? Check your spam folder. The link works for 24 hours.</p>
+      <button type="button" id="verify-logout" class="link-btn">Log out</button>
+    </div>
+  </section>
+
+  <!-- The app -->
+  <div id="app" class="app" hidden>
+    <aside id="sidebar" class="sidebar">
+      <div class="side-top">
+        <div class="brand"><span class="brand-mark" data-icon="paw"></span><span class="brand-name">Dog Care Passport</span></div>
+        <button type="button" id="settings-btn" class="icon-btn mobile-only" aria-label="Settings"><span data-icon="gear"></span></button>
+      </div>
+
+      <div id="mode-switch" class="seg" role="tablist" aria-label="Which dogs" hidden>
+        <button type="button" role="tab" data-mode="owner" aria-selected="true">My dogs</button>
+        <button type="button" role="tab" data-mode="sitter" aria-selected="false" tabindex="-1">Sitting for</button>
+      </div>
+      <p id="mode-label" class="side-label" hidden></p>
+
+      <nav id="dog-list" class="dog-list" aria-label="Dogs"></nav>
+
+      <div id="side-actions" class="side-actions"></div>
+
+      <div class="side-foot">
+        <button type="button" id="profile-btn" class="profile-btn">
+          <span id="profile-avatar" class="avatar" aria-hidden="true"></span>
+          <span class="profile-text"><strong id="profile-name"></strong><small>Settings</small></span>
+          <span class="chev" data-icon="gear" aria-hidden="true"></span>
+        </button>
+      </div>
+    </aside>
+
+    <main id="main" class="main" tabindex="-1"></main>
   </div>
 
-  <dialog id="dlg">
+  <!-- Generic dialog (forms and confirmations) -->
+  <dialog id="dlg" aria-labelledby="dlg-title">
     <form id="dlg-form">
-      <h2 id="dlg-title"></h2>
+      <h2 id="dlg-title" class="serif"></h2>
+      <p id="dlg-text" class="dlg-text" hidden></p>
       <div id="dlg-fields"></div>
-      <p id="dlg-error" class="error" hidden></p>
-      <div class="row end">
-        <button type="button" id="dlg-cancel" class="secondary">Cancel</button>
-        <button type="submit" id="dlg-ok">Save</button>
+      <p id="dlg-error" class="error" role="alert" hidden></p>
+      <div class="dlg-actions">
+        <button type="button" id="dlg-cancel" class="btn btn-ghost">Cancel</button>
+        <button type="submit" id="dlg-ok" class="btn btn-primary">Save</button>
       </div>
     </form>
   </dialog>
+
+  <div id="toasts" class="toasts" aria-live="polite"></div>
 
   <script src="app.js"></script>
 </body>
