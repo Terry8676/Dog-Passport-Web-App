@@ -35,3 +35,18 @@ describe("2026-11-29 migration on a production-shaped database", () => {
     assert.equal(rows[0].n, 1);
   });
 });
+
+describe("2026-11-30 feedback migration", () => {
+  it("adds the feedback table and can be run twice", async () => {
+    const db = await newDb(["test/fixtures/legacy-schema.sql"]);
+    const fs = require("node:fs");
+    await db.exec(fs.readFileSync("migrations/2026-11-29_verification_and_roles.sql", "utf8"));
+    await db.exec(fs.readFileSync("migrations/2026-11-30_feedback.sql", "utf8"));
+    await db.exec(fs.readFileSync("migrations/2026-11-30_feedback.sql", "utf8"));
+    await db.exec("INSERT INTO users (email, password_hash, display_name) VALUES ('f@example.com','x','F')");
+    await db.exec("INSERT INTO feedback (user_id, kind, message) VALUES (1, 'idea', 'hello')");
+    await assert.rejects(db.query("INSERT INTO feedback (kind, message) VALUES ('nonsense', 'x')"));
+    const { rows } = await db.query("SELECT count(*)::int AS n FROM feedback");
+    assert.equal(rows[0].n, 1);
+  });
+});

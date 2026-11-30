@@ -3,7 +3,7 @@ const express = require("express");
 const helmet = require("helmet");
 const cookieParser = require("cookie-parser");
 const { isProd } = require("./config");
-const { requireVerified } = require("./auth");
+const { requireVerified, requireUser } = require("./auth");
 const { limits, sameOrigin } = require("./security");
 
 const app = express();
@@ -51,6 +51,7 @@ app.use(express.static(path.join(__dirname, "..", "public")));
 app.use("/api/auth", require("./routes/auth"));
 app.use("/api/dogs", requireVerified, require("./routes/dogs"));
 app.use("/api/meds", requireVerified, require("./routes/meds"));
+app.use("/api/feedback", limits.feedback, requireUser, require("./routes/feedback"));
 app.use("/api/invites", limits.redeem, requireVerified, require("./routes/invites"));
 
 app.use("/api", (req, res) => res.status(404).json({ error: "Not found" }));

@@ -43,6 +43,8 @@
     plus: { parts: [["path", { d: "M12 5v14M5 12h14" }]] },
     copy: { parts: [["rect", { x: 9, y: 9, width: 11, height: 11, rx: 2.5 }], ["path", { d: "M5 15V6.5A2.5 2.5 0 0 1 7.5 4H15" }]] },
     alert: { parts: [["path", { d: "M12 4l9 15.5H3z" }], ["path", { d: "M12 10v4.5M12 17.2v.1" }]] },
+    edit: { parts: [["path", { d: "M4 20h4L19 9l-4-4L4 16v4z" }], ["path", { d: "M13.5 6.5l4 4" }]] },
+    chat: { parts: [["path", { d: "M4 5h16v11H9.5L4 20.5V5z" }]] },
     key: { parts: [["circle", { cx: 8, cy: 14, r: 4 }], ["path", { d: "M11 11l8-8M16 6l3 3" }]] },
   };
 
@@ -513,7 +515,8 @@
     if (owner) {
       actions.append(
         h("button", { type: "button", class: "btn btn-primary", onClick: () => addMedication(id) }, icon("plus"), "Add medication"),
-        h("button", { type: "button", class: "btn btn-ghost", onClick: () => createInvite(id) }, icon("key"), "Invite a sitter")
+        h("button", { type: "button", class: "btn btn-ghost", onClick: () => createInvite(id) }, icon("key"), "Invite a sitter"),
+        h("button", { type: "button", class: "btn btn-ghost", onClick: () => editPet(dog) }, icon("edit"), "Edit pet")
       );
     }
     parts.push(
@@ -581,7 +584,14 @@
     const top = h("div", { class: "med-top" },
       h("div", {}, h("h2", { text: m.name }), h("p", { class: "med-meta", text: [m.dose, m.schedule].filter(Boolean).join(" · ") || "No dose details" }))
     );
-    if (owner) top.append(h("button", { type: "button", class: "btn btn-ghost btn-sm", onClick: () => newBottle(m) }, "New bottle"));
+    if (owner) {
+      top.append(
+        h("div", { class: "med-tools" },
+          h("button", { type: "button", class: "btn btn-ghost btn-sm", onClick: () => editMedication(m) }, "Edit"),
+          h("button", { type: "button", class: "btn btn-ghost btn-sm", onClick: () => newBottle(m) }, "New bottle")
+        )
+      );
+    }
     card.append(top);
 
     const tracked = m.pills_total !== null && m.pills_remaining !== null;
@@ -638,7 +648,8 @@
           h("li", {},
             h("span", { class: "dot " + l.status, "aria-hidden": "true" }),
             h("span", { class: "what", text: STATUS[l.status] || cap(l.status) }),
-            h("span", { text: `${when(l.logged_at)} · ${l.logged_by_name || "a former member"}` })
+            h("span", { text: `${when(l.logged_at)} · ${l.logged_by_name || "a former member"}` }),
+            l.can_undo ? h("button", { type: "button", class: "btn btn-ghost btn-sm undo", onClick: () => undoEntry(m, l) }, "Undo") : null
           )
         )
       );
@@ -664,7 +675,10 @@
     box.replaceChildren();
     fields.forEach((f, i) => {
       const id = "dlg-f-" + i;
-      const input = h("input", { id, name: f.name, type: f.type || "text", placeholder: f.placeholder, required: f.required, min: f.min, max: f.max, maxlength: f.maxlength, autocomplete: f.autocomplete || "off", inputmode: f.inputmode, value: f.value });
+      const input = f.type === "textarea"
+        ? h("textarea", { id, name: f.name, rows: f.rows || 5, placeholder: f.placeholder, required: f.required, maxlength: f.maxlength })
+        : h("input", { id, name: f.name, type: f.type || "text", placeholder: f.placeholder, required: f.required, min: f.min, max: f.max, maxlength: f.maxlength, autocomplete: f.autocomplete || "off", inputmode: f.inputmode, value: f.value });
+      if (f.type === "textarea" && f.value) input.value = f.value;
       box.append(h("div", { class: "field" }, h("label", { for: id, text: f.label }), input));
     });
     if (build) build(box);
@@ -689,7 +703,7 @@
       }
     };
     if (!dlg.open) dlg.showModal();
-    const first = box.querySelector("input");
+    const first = box.querySelector("input, textarea");
     if (first && first.type !== "checkbox" && first.type !== "radio") first.focus();
   }
 
@@ -811,6 +825,119 @@
     });
   }
 
+  function editPet(dog) {
+    openForm({
+      title: "Edit pet",
+      fields: [{ name: "name", label: "Pet's name", required: true, maxlength: 60, value: dog.name }],
+      submit: "Save changes",
+      build(box) {
+        box.append(
+          h("hr", { class: "dlg-divider" }),
+          h("p", { class: "hint", text: "Deleting a pet also removes its medications, history and care team access. This can't be undone." }),
+          h("button", { type: "button", class: "btn btn-danger btn-sm danger-btn", onClick: () => deletePet(dog) }, "Delete this pet…")
+        );
+      },
+      onSubmit: async (v) => {
+        await send(`/api/dogs/${dog.id}`, { name: v.name.trim() }, "PATCH");
+        await loadDogs();
+        toast("Saved");
+      },
+    });
+  }
+
+  function deletePet(dog) {
+    openForm({
+      title: `Delete ${dog.name}?`,
+      text: `This permanently deletes ${dog.name}, every medication and dose entry, and everyone's access. It can't be undone.`,
+      fields: [{ name: "confirm", label: `Type “${dog.name}” to confirm`, required: true, maxlength: 60 }],
+      submit: "Delete pet",
+      danger: true,
+      onSubmit: async (v) => {
+        if (v.confirm.trim().toLowerCase() !== dog.name.trim().toLowerCase()) throw new Error("That doesn't match the pet's name.");
+        await send(`/api/dogs/${dog.id}`, {}, "DELETE");
+        if (state.code && state.code.dogId === dog.id) state.code = null;
+        state.dogId = null;
+        state.lastDog[state.mode] = null;
+        await loadDogs();
+        toast(`${dog.name} was deleted`);
+      },
+    });
+  }
+
+  function editMedication(m) {
+    openForm({
+      title: `Edit ${m.name}`,
+      fields: [
+        { name: "name", label: "Medication", required: true, maxlength: 100, value: m.name },
+        { name: "dose", label: "Dose", maxlength: 100, value: m.dose || "" },
+        { name: "schedule", label: "Schedule", maxlength: 100, value: m.schedule || "" },
+        { name: "pills_per_dose", label: "Pills per dose", type: "number", min: "1", max: "100", inputmode: "numeric", value: String(m.pills_per_dose) },
+      ],
+      submit: "Save changes",
+      build(box) {
+        box.append(
+          h("p", { class: "hint", text: "To change how many pills are left, use “New bottle”." }),
+          h("hr", { class: "dlg-divider" }),
+          h("button", { type: "button", class: "btn btn-danger btn-sm danger-btn", onClick: () => deleteMedication(m) }, "Delete this medication…")
+        );
+      },
+      onSubmit: async (v) => {
+        await send(`/api/meds/${m.id}`, v, "PATCH");
+        await renderDog();
+        toast("Saved");
+      },
+    });
+  }
+
+  function deleteMedication(m) {
+    confirmAction({
+      title: `Delete ${m.name}?`,
+      text: "This removes the medication and all of its history. It can't be undone.",
+      label: "Delete medication",
+      onConfirm: async () => {
+        await send(`/api/meds/${m.id}`, {}, "DELETE");
+        await renderDog();
+        toast(`${m.name} was deleted`);
+      },
+    });
+  }
+
+  async function undoEntry(m, entry) {
+    try {
+      await send(`/api/meds/${m.id}/logs/${entry.id}`, {}, "DELETE");
+      toast("Entry undone");
+    } catch (err) {
+      toast(err.message, "error");
+    }
+    await renderDog();
+  }
+
+  function openFeedback() {
+    openForm({
+      title: "Send feedback",
+      text: "Tell us what works, what's confusing, or what you wish it did. Please don't include private details.",
+      fields: [{ name: "message", label: "Your feedback", type: "textarea", required: true, maxlength: 2000, rows: 5 }],
+      submit: "Send feedback",
+      build(box) {
+        const kinds = [["idea", "An idea"], ["bug", "Something's broken"], ["praise", "Something I like"], ["other", "Other"]];
+        box.prepend(
+          h("fieldset", { class: "field" },
+            h("legend", {}, "What kind of feedback?"),
+            h("div", { class: "theme-options kind-options" },
+              ...kinds.map(([val, label]) =>
+                h("label", { class: "theme-opt" }, h("input", { type: "radio", name: "kind", value: val, checked: val === "idea" }), h("span", {}, label))
+              )
+            )
+          )
+        );
+      },
+      onSubmit: async (v) => {
+        await send("/api/feedback", { kind: v.kind || "other", message: v.message });
+        toast("Thank you! Your feedback was sent.");
+      },
+    });
+  }
+
   // ----- settings -----
 
   function openProfile() {
@@ -844,7 +971,10 @@
           ),
           h("div", { class: "dlg-section" }, h("span", { class: "label", text: "Email" }), h("p", { class: "readonly", text: u.email })),
           h("hr", { class: "dlg-divider" }),
-          h("button", { type: "button", class: "btn btn-ghost btn-sm", onClick: () => { dlg.close(); logout(); } }, "Log out")
+          h("div", { class: "row-btns" },
+            h("button", { type: "button", class: "btn btn-ghost btn-sm", onClick: openFeedback }, icon("chat", 16), "Send feedback"),
+            h("button", { type: "button", class: "btn btn-ghost btn-sm", onClick: () => { dlg.close(); logout(); } }, "Log out")
+          )
         );
       },
       onSubmit: async (v, form) => {
@@ -861,6 +991,7 @@
   }
 
   $("profile-btn").addEventListener("click", openProfile);
+  $("feedback-btn").addEventListener("click", openFeedback);
   $("settings-btn").addEventListener("click", openProfile);
 
   // ---------- start ----------

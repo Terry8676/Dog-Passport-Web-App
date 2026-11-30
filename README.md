@@ -1,53 +1,93 @@
 # Pet Care Passport
 
-A web app that helps pet owners and sitters stay aligned during a stay. Owners add a pet's
-medications and pill counts; sitters log whether each dose was given, skipped, or couldn't be given.
+A web app that keeps a pet's medications, pill counts and care team in one place, so owners and
+sitters stay on the same page during a stay. Owners add pets and medications; sitters log whether
+each dose was given, skipped, or couldn't be given, and the pill count goes down automatically.
 
 **Live app:** https://pet-passport-3rbo.onrender.com
 (The free hosting plan sleeps when idle, so the first load can take about a minute.)
 
-## Features
-- Accounts with **email verification** (single-use, 24-hour links)
-- Choose your role: **owner**, **sitter**, or both, and switch between *My pets* and *Sitting for*
-- Owners add pets, medications and pill counts, and invite sitters with one-time codes
-- Sitters see everything and log doses; only owners can change medications, counts and the care team
-- Light theme by default, with Dark and "Match my device" in Settings
+![Dashboard](docs/screenshots/dashboard-light.jpg)
+
+| Dark theme | Sitting for another owner's pet | Phone |
+| --- | --- | --- |
+| ![Dark](docs/screenshots/dashboard-dark.jpg) | ![Sitting for](docs/screenshots/sitting-for.jpg) | ![Mobile](docs/screenshots/mobile.jpg) |
+
+## What it does
+- **Accounts and roles.** Sign up as an **owner**, a **sitter**, or both, and switch between *My pets* and *Pets I'm sitting for*.
+- **Pets and medications.** Owners add pets and medications (dose, schedule, pills per dose, bottle size), edit or delete them, and start a new bottle when it is refilled.
+- **Dose log.** Owners and sitters record *Given*, *Skipped* or *Couldn't give*. "Given" subtracts pills inside a database transaction, so two people tapping at once can't miscount. The latest entry can be **undone** (owners any time; sitters for their own entry within an hour), which restores the pills.
+- **Care team.** Owners invite sitters with single-use codes that expire after 7 days, and can remove them. Sitters can leave.
+- **Low-pill warnings** when a bottle is nearly empty.
+- **Feedback button.** Anyone logged in can send feedback, saved for the app's owner to read.
+- **Appearance.** Light by default, with Dark and "Match my device" in Settings. Works on phones.
+- **Email confirmation (optional).** Single-use, 24-hour links through Resend or Brevo. It is switched off with `REQUIRE_EMAIL_VERIFICATION=false`, and can be turned on whenever email is set up.
+
+## Try it with demo accounts
+Run `npm run demo:seed -- --confirm` against a database to create three demo accounts with sample pets,
+medications and history. Password for all of them: `PetPassport-demo`
+
+| Account | Role | What to look at |
+| --- | --- | --- |
+| `demo.avery@example.com` | owner **and** sitter | Owns Biscuit and Mochi, sits for Juniper. Start here. |
+| `demo.jordan@example.com` | owner | Owns Juniper |
+| `demo.sam@example.com` | sitter | Sits for Biscuit |
+
+Running the command again resets only these three accounts. Without `--confirm` it prints which database it would touch and stops.
 
 ## Tech stack
-- Backend: Node.js + Express
+- Backend: Node.js 22 + Express 5
 - Frontend: plain HTML, CSS and JavaScript (no build step, fonts self-hosted)
 - Database: PostgreSQL on Neon
 - Email: Resend or Brevo over HTTPS
 - Hosting: Render
-- CI: GitHub Actions (tests run against an in-memory Postgres)
+- CI: GitHub Actions. Tests run against an in-memory Postgres (PGlite), so they need no secrets.
 
 ## Run it locally
 1. `npm install`
-2. Copy `.env.example` to `.env` and fill it in (see below). Use a **separate Neon branch** for development, not your production data.
+2. Copy `.env.example` to `.env` and fill it in. Use a **separate Neon branch** for development, not your production data.
 3. Load `schema.sql` into that database.
-4. `npm start`, then open http://localhost:3000. With no email provider configured, the confirmation link is printed in the terminal.
+4. `npm start`, then open http://localhost:3000. With no email provider, any confirmation link is printed in the terminal.
 5. `npm test`
 
 ## Environment variables
 | Name | Required | Notes |
 | --- | --- | --- |
-| `DATABASE_URL` | yes | Neon connection string (use the pooled host, `sslmode=require`) |
-| `JWT_SECRET` | yes | Random string, 32+ characters. The server refuses to start without it |
-| `APP_URL` | in production | Your public `https://` address. Used in emailed links |
-| `NODE_ENV` | in production | Set to `production` |
-| `RESEND_API_KEY` or `BREVO_API_KEY` | in production, when confirmation is on | Email provider key |
-| `MAIL_FROM_EMAIL` | with Brevo, or Resend with your own domain | Verified sender address |
+| `DATABASE_URL` | yes | Neon connection string (pooled host, `sslmode=require`) |
+| `JWT_SECRET` | yes | Random string of 32+ characters. The server refuses to start without it |
+| `APP_URL` | in production | Your public `https://` address, used in emailed links |
+| `NODE_ENV` | in production | `production` |
+| `REQUIRE_EMAIL_VERIFICATION` | no | `false` skips email confirmation (new accounts are confirmed automatically and no email is sent). Anything else keeps it on. People who joined while it was off stay confirmed |
+| `RESEND_API_KEY` or `BREVO_API_KEY` | when confirmation is on | Email provider key |
+| `MAIL_FROM_EMAIL` | with Brevo, or Resend with your own domain | Sender address |
 | `MAIL_FROM_NAME` | no | Defaults to "Pet Care Passport" |
-| `REQUIRE_EMAIL_VERIFICATION` | no | Set to `false` to skip email confirmation (new accounts are confirmed automatically and no email is sent). Anything else keeps it on. People who joined while it was off stay confirmed |
+
+## Reading feedback
+Feedback is stored in the `feedback` table. In the Neon SQL Editor:
+
+```sql
+SELECT f.created_at, f.kind, u.display_name, u.email, f.message
+FROM feedback f LEFT JOIN users u ON u.id = f.user_id
+ORDER BY f.created_at DESC;
+```
 
 ## Project layout
-- `server/` Express app (`app.js`), routes, auth, mail, security helpers
+- `server/` Express app (`app.js`), routes, auth, mail, security helpers, demo data
 - `public/` the website (`index.html`, `styles.css`, `app.js`, `theme.js`, `fonts/`)
-- `schema.sql` schema for a new database
-- `migrations/` one-off upgrade scripts for an existing database (run in the Neon SQL Editor)
-- `test/` automated tests
+- `schema.sql` schema for a **new** database
+- `migrations/` one-off upgrade scripts for an **existing** database. Run them in the Neon SQL Editor, in date order, before deploying the matching code
+- `scripts/seed-demo.js` demo data (`npm run demo:seed`)
+- `test/` automated tests (`npm test`)
 
 ## Security notes
-Passwords are hashed with bcrypt; sessions use an httpOnly cookie; every pet-related request checks
-the person's role for that pet on the server; login, sign-up and verification are rate limited;
-and a strict Content-Security-Policy is sent with every page.
+- Passwords are hashed with bcrypt; sessions use an httpOnly cookie; login errors don't reveal whether an email exists.
+- Every pet-related request checks the person's role for that pet on the server. A role chosen at sign-up is only a preference. Strangers get "not found", so they can't tell a pet exists.
+- Login, sign-up, confirmation, invite codes and feedback are rate limited; cross-site writes are blocked; request sizes are capped.
+- A strict Content-Security-Policy is sent with every page, and nothing is loaded from third parties.
+- Medication data is sensitive. This is an early preview and not medical advice.
+
+## Known limitations
+- No password reset yet (it needs email set up first).
+- Dose schedules are free text, so there are no reminders or "next dose due" yet.
+- Undoing an entry deletes it (there is no audit trail of undone entries).
+- Pet photos, species and vet details are not stored yet.
