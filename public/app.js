@@ -224,7 +224,7 @@
         if (!EMAIL_RE.test(f.elements.email.value.trim())) return "Enter a valid email address.";
         if (f.elements.password.value.length < 8) return "Your password needs at least 8 characters.";
         if (f.elements.password.value.length > 72) return "Your password can be at most 72 characters.";
-        if (!f.elements.is_owner.checked && !f.elements.is_sitter.checked) return "Pick at least one: I own a dog, or I'm a pet sitter.";
+        if (!f.elements.is_owner.checked && !f.elements.is_sitter.checked) return "Pick at least one: I own a pet, or I'm a pet sitter.";
         return "";
       },
       "/api/auth/signup",
@@ -418,13 +418,13 @@
       b.tabIndex = on ? 0 : -1;
     });
     $("mode-label").hidden = both;
-    $("mode-label").textContent = state.mode === "owner" ? "My dogs" : "Dogs I'm sitting for";
+    $("mode-label").textContent = state.mode === "owner" ? "My pets" : "Pets I'm sitting for";
 
     const list = $("dog-list");
     const dogs = dogsFor(state.mode);
     list.replaceChildren();
     if (!dogs.length) {
-      list.append(h("p", { class: "side-empty", text: state.mode === "owner" ? "No dogs yet. Add your first one below." : "Nothing here yet. Join with a code from an owner." }));
+      list.append(h("p", { class: "side-empty", text: state.mode === "owner" ? "No pets yet. Add your first one below." : "Nothing here yet. Join with a code from an owner." }));
     }
     dogs.forEach((d) => {
       list.append(
@@ -445,7 +445,7 @@
       );
     });
 
-    const addDogBtn = (cls) => h("button", { type: "button", class: "btn " + cls, onClick: addDog }, icon("plus"), "Add a dog");
+    const addDogBtn = (cls) => h("button", { type: "button", class: "btn " + cls, onClick: addDog }, icon("plus"), "Add a pet");
     const joinBtn = (cls) => h("button", { type: "button", class: "btn " + cls, onClick: joinWithCode }, icon("key"), "Join with a code");
     const actions = $("side-actions");
     actions.replaceChildren();
@@ -465,13 +465,13 @@
     if (owner) {
       box.append(
         h("h2", { text: `Welcome, ${firstName(state.user.name)}` }),
-        h("p", { text: "Add your dog to start tracking medications and pill counts. You can invite a sitter whenever you're ready." }),
-        h("div", { class: "row" }, h("button", { type: "button", class: "btn btn-primary", onClick: addDog }, icon("plus"), "Add a dog"))
+        h("p", { text: "Add your pet to start tracking medications and pill counts. You can invite a sitter whenever you're ready." }),
+        h("div", { class: "row" }, h("button", { type: "button", class: "btn btn-primary", onClick: addDog }, icon("plus"), "Add a pet"))
       );
     } else {
       box.append(
-        h("h2", { text: "No dogs to look after yet" }),
-        h("p", { text: "Ask a dog's owner for a one-time invite code. Once you join, you'll see their medications and can log every dose." }),
+        h("h2", { text: "No pets to look after yet" }),
+        h("p", { text: "Ask a pet's owner for a one-time invite code. Once you join, you'll see their medications and can log every dose." }),
         h("div", { class: "row" }, h("button", { type: "button", class: "btn btn-primary", onClick: joinWithCode }, icon("key"), "Join with a code"))
       );
     }
@@ -519,7 +519,7 @@
     parts.push(
       h("header", { class: "page-head" },
         h("div", {},
-          h("div", { class: "title-row" }, h("h1", { text: dog.name }), h("span", { class: "chip" + (owner ? "" : " sitter"), text: owner ? "Your dog" : "Sitting" })),
+          h("div", { class: "title-row" }, h("h1", { text: dog.name }), h("span", { class: "chip" + (owner ? "" : " sitter"), text: owner ? "Your pet" : "Sitting" })),
           h("p", { class: "page-sub", text: owner ? "Medications, pill counts and your care team." : "Log each dose as you give it. The owner sees it right away." })
         ),
         actions
@@ -569,7 +569,7 @@
       aside.append(h("p", { class: "hint", text: "No sitters yet. Use “Invite a sitter” to make a one-time code." }));
     }
     if (!owner) {
-      aside.append(h("button", { type: "button", class: "btn btn-danger btn-sm leave", onClick: () => leaveDog(dog) }, "Stop sitting for this dog"));
+      aside.append(h("button", { type: "button", class: "btn btn-danger btn-sm leave", onClick: () => leaveDog(dog) }, "Stop sitting for this pet"));
     }
 
     parts.push(h("div", { class: "layout" }, medsCol, aside));
@@ -708,9 +708,9 @@
 
   function addDog() {
     openForm({
-      title: "Add a dog",
-      fields: [{ name: "name", label: "Dog's name", required: true, maxlength: 60 }],
-      submit: "Add dog",
+      title: "Add a pet",
+      fields: [{ name: "name", label: "Pet's name", required: true, maxlength: 60 }],
+      submit: "Add pet",
       onSubmit: async (v) => {
         const dog = await send("/api/dogs", { name: v.name.trim() });
         state.user.is_owner = true;
@@ -826,10 +826,10 @@
           h("fieldset", { class: "field role-field" },
             h("legend", {}, "How you use the app"),
             h("div", { class: "role-options" },
-              roleChip("is_owner", "I own a dog", "Track medication and invite sitters", u.is_owner),
-              roleChip("is_sitter", "I'm a pet sitter", "Care for dogs you're invited to", u.is_sitter)
+              roleChip("is_owner", "I own a pet", "Track medication and invite sitters", u.is_owner),
+              roleChip("is_sitter", "I'm a pet sitter", "Care for pets you're invited to", u.is_sitter)
             ),
-            h("p", { class: "hint", text: "Pick one or both. Access to a specific dog always comes from owning it or being invited." })
+            h("p", { class: "hint", text: "Pick one or both. Access to a specific pet always comes from owning it or being invited." })
           ),
           h("fieldset", { class: "field" },
             h("legend", {}, "Appearance on this device"),

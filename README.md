@@ -1,6 +1,6 @@
-# Dog Care Passport
+# Pet Care Passport
 
-A web app that helps dog owners and sitters stay aligned during a stay. Owners add a dog's
+A web app that helps pet owners and sitters stay aligned during a stay. Owners add a pet's
 medications and pill counts; sitters log whether each dose was given, skipped, or couldn't be given.
 
 **Live app:** https://pet-passport-3rbo.onrender.com
@@ -8,8 +8,8 @@ medications and pill counts; sitters log whether each dose was given, skipped, o
 
 ## Features
 - Accounts with **email verification** (single-use, 24-hour links)
-- Choose your role: **owner**, **sitter**, or both, and switch between *My dogs* and *Sitting for*
-- Owners add dogs, medications and pill counts, and invite sitters with one-time codes
+- Choose your role: **owner**, **sitter**, or both, and switch between *My pets* and *Sitting for*
+- Owners add pets, medications and pill counts, and invite sitters with one-time codes
 - Sitters see everything and log doses; only owners can change medications, counts and the care team
 - Light theme by default, with Dark and "Match my device" in Settings
 
@@ -37,7 +37,7 @@ medications and pill counts; sitters log whether each dose was given, skipped, o
 | `NODE_ENV` | in production | Set to `production` |
 | `RESEND_API_KEY` or `BREVO_API_KEY` | in production, when confirmation is on | Email provider key |
 | `MAIL_FROM_EMAIL` | with Brevo, or Resend with your own domain | Verified sender address |
-| `MAIL_FROM_NAME` | no | Defaults to "Dog Care Passport" |
+| `MAIL_FROM_NAME` | no | Defaults to "Pet Care Passport" |
 | `REQUIRE_EMAIL_VERIFICATION` | no | Set to `false` to skip email confirmation (new accounts are confirmed automatically and no email is sent). Anything else keeps it on. People who joined while it was off stay confirmed |
 
 ## Project layout
@@ -48,6 +48,6 @@ medications and pill counts; sitters log whether each dose was given, skipped, o
 - `test/` automated tests
 
 ## Security notes
-Passwords are hashed with bcrypt; sessions use an httpOnly cookie; every dog-related request checks
-the person's role for that dog on the server; login, sign-up and verification are rate limited;
+Passwords are hashed with bcrypt; sessions use an httpOnly cookie; every pet-related request checks
+the person's role for that pet on the server; login, sign-up and verification are rate limited;
 and a strict Content-Security-Policy is sent with every page.

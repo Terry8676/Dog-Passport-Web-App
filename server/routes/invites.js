@@ -31,7 +31,7 @@ router.post("/redeem", async (req, res) => {
     );
     if (existing.rows.length) {
       await client.query("ROLLBACK");
-      return res.status(409).json({ error: "You already have access to this dog" });
+      return res.status(409).json({ error: "You already have access to this pet" });
     }
 
     await client.query(

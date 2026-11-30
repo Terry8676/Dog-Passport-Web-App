@@ -10,7 +10,7 @@ async function access(req, res) {
   const dogId = toId(req.params.id);
   const role = dogId ? await getRole(dogId, req.user.id) : null;
   if (!role) {
-    res.status(404).json({ error: "Dog not found" });
+    res.status(404).json({ error: "Pet not found" });
     return null;
   }
   return { dogId, role };
@@ -33,7 +33,7 @@ router.get("/", async (req, res) => {
     );
     res.json(rows);
   } catch (err) {
-    fail(res, err, "Could not load dogs");
+    fail(res, err, "Could not load pets");
   }
 });
 
@@ -41,14 +41,14 @@ router.get("/", async (req, res) => {
 router.post("/", async (req, res) => {
   const name = String((req.body || {}).name || "").trim();
   if (!name || name.length > 60) {
-    return res.status(400).json({ error: "Enter a dog name (60 characters max)" });
+    return res.status(400).json({ error: "Enter a pet name (60 characters max)" });
   }
   const owned = await pool.query(
     "SELECT count(*)::int AS n FROM dog_members WHERE user_id = $1 AND role = 'owner'",
     [req.user.id]
   );
   if (owned.rows[0].n >= 20) {
-    return res.status(400).json({ error: "You've reached the limit of 20 dogs" });
+    return res.status(400).json({ error: "You've reached the limit of 20 pets" });
   }
   const client = await pool.connect();
   try {
@@ -66,7 +66,7 @@ router.post("/", async (req, res) => {
     res.status(201).json({ ...dog.rows[0], role: "owner" });
   } catch (err) {
     await client.query("ROLLBACK").catch(() => {});
-    fail(res, err, "Could not create dog");
+    fail(res, err, "Could not create pet");
   } finally {
     client.release();
   }
@@ -181,7 +181,7 @@ router.post("/:id/meds", async (req, res) => {
   try {
     const count = await pool.query("SELECT count(*)::int AS n FROM medications WHERE dog_id = $1", [a.dogId]);
     if (count.rows[0].n >= 50) {
-      return res.status(400).json({ error: "This dog already has 50 medications" });
+      return res.status(400).json({ error: "This pet already has 50 medications" });
     }
     const { rows } = await pool.query(
       `INSERT INTO medications
