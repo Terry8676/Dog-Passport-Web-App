@@ -990,6 +990,24 @@
 
   // ----- settings -----
 
+  function changePassword() {
+    openForm({
+      title: "Change password",
+      submit: "Change password",
+      fields: [
+        { name: "current", label: "Current password", type: "password", required: true, maxlength: 200, autocomplete: "current-password" },
+        { name: "next", label: "New password (at least 8 characters)", type: "password", required: true, maxlength: 72, autocomplete: "new-password" },
+        { name: "again", label: "New password again", type: "password", required: true, maxlength: 72, autocomplete: "new-password" },
+      ],
+      onSubmit: async (v) => {
+        if (v.next.length < 8) throw new Error("The new password must be at least 8 characters.");
+        if (v.next !== v.again) throw new Error("The two new passwords don't match.");
+        await send("/api/auth/password", { current: v.current, next: v.next }, "PATCH");
+        toast("Password changed");
+      },
+    });
+  }
+
   function openProfile() {
     const u = state.user;
     openForm({
@@ -1023,6 +1041,7 @@
           h("hr", { class: "dlg-divider" }),
           h("div", { class: "row-btns" },
             h("button", { type: "button", class: "btn btn-ghost btn-sm", onClick: openFeedback }, icon("chat", 16), "Send feedback"),
+            h("button", { type: "button", class: "btn btn-ghost btn-sm", onClick: changePassword }, icon("key", 16), "Change password"),
             h("button", { type: "button", class: "btn btn-ghost btn-sm", onClick: () => { dlg.close(); logout(); } }, "Log out")
           )
         );

@@ -110,6 +110,28 @@ router.post("/login", limits.login, async (req, res) => {
   res.json(profile({ id: u.id, email: u.email, name: u.display_name, verified: isVerified(u.email_verified_at), isOwner: u.is_owner, isSitter: u.is_sitter }));
 });
 
+// Change your own password. Needs the current one, so a borrowed, still-logged-in browser
+// can't quietly lock the owner out of their account.
+router.patch("/password", limits.password, requireUser, async (req, res) => {
+  const b = body(req);
+  const current = typeof b.current === "string" ? b.current : "";
+  const next = typeof b.next === "string" ? b.next : "";
+  if (!current) return res.status(400).json({ error: "Enter your current password" });
+  if (next.length < 8) return res.status(400).json({ error: "The new password must be at least 8 characters" });
+  if (next.length > 72) return res.status(400).json({ error: "The new password must be 72 characters or fewer" });
+  if (next === current) return res.status(400).json({ error: "Choose a password you haven't been using" });
+  try {
+    const { rows } = await pool.query("SELECT password_hash FROM users WHERE id = $1", [req.user.id]);
+    const ok = rows[0] && (await bcrypt.compare(current.slice(0, 200), rows[0].password_hash));
+    if (!ok) return res.status(400).json({ error: "Your current password isn't right" });
+    await pool.query("UPDATE users SET password_hash = $1 WHERE id = $2", [await bcrypt.hash(next, 10), req.user.id]);
+    res.json({ ok: true });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: "Could not change the password" });
+  }
+});
+
 router.post("/logout", (req, res) => {
   endSession(res);
   res.json({ ok: true });

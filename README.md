@@ -20,6 +20,7 @@ each dose was given, skipped, or couldn't be given, and the pill count goes down
 - **Care team.** Owners invite sitters with single-use codes that expire after 7 days, and can remove them. Sitters can leave.
 - **Low-pill warnings.** Each medication shows about how many days are left (when its schedule says how often, like "twice a day"), and a banner appears when a bottle is a week or less from empty.
 - **Dose notes.** An optional note on each entry, like "with food", shown in the history.
+- **Change password.** In Settings, with the current password required.
 - **First-run guide.** New accounts see a short three-step guide.
 - **Feedback button.** Anyone logged in can send feedback, saved for the app's owner to read.
 - **Appearance.** Light by default, with Dark and "Match my device" in Settings. Works on phones.
@@ -91,7 +92,7 @@ ORDER BY f.created_at DESC;
 - Medication data is sensitive. This is an early preview and not medical advice.
 
 ## Known limitations
-- No self-service password reset yet (it needs email set up first). In the meantime the owner of the app can reset an account with `npm run reset-password -- someone@example.com --confirm`, which prints a new password. Without `--confirm` it only checks that the account exists.
+- No "forgot password" email yet (it needs email set up first). Logged-in people can change their password in Settings. In the meantime the owner of the app can reset an account with `npm run reset-password -- someone@example.com --confirm`, which prints a new password. Without `--confirm` it only checks that the account exists.
 - Dose schedules are free text, so there are no reminders or "next dose due" yet.
 - Undoing an entry deletes it (there is no audit trail of undone entries).
 - Pet photos, species and vet details are not stored yet.
