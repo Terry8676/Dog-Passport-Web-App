@@ -72,6 +72,37 @@ router.post("/", async (req, res) => {
   }
 });
 
+// Rename a pet (owner only)
+router.patch("/:id", async (req, res) => {
+  const a = await access(req, res);
+  if (!a) return;
+  if (a.role !== "owner") return res.status(403).json({ error: "Only the owner can edit this pet" });
+  const name = String((req.body || {}).name || "").trim();
+  if (!name || name.length > 60) {
+    return res.status(400).json({ error: "Enter a pet name (60 characters max)" });
+  }
+  try {
+    const { rows } = await pool.query("UPDATE dogs SET name = $2 WHERE id = $1 RETURNING id, name", [a.dogId, name]);
+    res.json({ ...rows[0], role: "owner" });
+  } catch (err) {
+    fail(res, err, "Could not save changes");
+  }
+});
+
+// Delete a pet and everything attached to it (owner only). Cascades to medications,
+// history, the care team and invite codes.
+router.delete("/:id", async (req, res) => {
+  const a = await access(req, res);
+  if (!a) return;
+  if (a.role !== "owner") return res.status(403).json({ error: "Only the owner can delete this pet" });
+  try {
+    await pool.query("DELETE FROM dogs WHERE id = $1", [a.dogId]);
+    res.json({ ok: true });
+  } catch (err) {
+    fail(res, err, "Could not delete pet");
+  }
+});
+
 // Who is linked to this dog
 router.get("/:id/members", async (req, res) => {
   const a = await access(req, res);

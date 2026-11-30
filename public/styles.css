@@ -317,3 +317,20 @@ dialog h2 { font-size: 26px; margin-bottom: 14px; }
 @media (prefers-reduced-motion: reduce) {
   * { animation-duration: .001ms !important; transition-duration: .001ms !important; }
 }
+
+/* ---------- Edit, undo, feedback ---------- */
+textarea {
+  display: block; width: 100%; min-height: 120px; padding: 12px 14px; resize: vertical;
+  font: inherit; font-size: 16px; line-height: 1.45; color: var(--text);
+  background: var(--surface); border: 1px solid var(--border-strong); border-radius: 12px;
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+textarea::placeholder { color: var(--muted); opacity: .8; }
+textarea:focus-visible { outline: none; border-color: var(--focus); box-shadow: 0 0 0 3px var(--accent-soft); }
+.med-tools { display: flex; flex-wrap: wrap; gap: 8px; }
+.history li .undo { margin-left: auto; min-height: 30px; padding: 3px 12px; font-size: 13px; }
+.danger-btn { margin-top: 4px; }
+.row-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+.feedback-btn { width: 100%; margin-bottom: 10px; justify-content: flex-start; }
+.feedback-btn svg { width: 16px; height: 16px; }
+.kind-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
