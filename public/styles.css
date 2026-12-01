@@ -348,3 +348,5 @@ textarea:focus-visible { outline: none; border-color: var(--focus); box-shadow: 
 .steps li span { padding-top: 3px; }
 
 .notify-field .hint { margin: 0 0 10px; }
+.notify-field .result { margin: 10px 0 0; color: var(--text); font-weight: 600; }
+.notify-field .result:empty { display: none; }
