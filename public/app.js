@@ -339,6 +339,7 @@
   });
 
   async function logout() {
+    await forgetDevice();
     try { await send("/api/auth/logout"); } catch {}
     showAuth({ banner: "You're logged out." });
   }
@@ -460,36 +461,7 @@
     }
   }
 
-  // How many doses a day a free-text schedule means, or null when we can't tell.
-  function dosesPerDay(schedule) {
-    const t = String(schedule || "").toLowerCase();
-    if (/\b(week|weekly|monthly|other day|prn|as needed)\b/.test(t)) return null;
-    if (/\b(four|4)\s*(times|x)\b|\bqid\b/.test(t)) return 4;
-    if (/\b(three|3)\s*(times|x)\b|\btid\b|every 8 hours/.test(t)) return 3;
-    if (/\b(twice|two times|2 times|2x|bid)\b|morning and (evening|night)|every 12 hours/.test(t)) return 2;
-    if (/\b(once|daily|every day|each day|1x|qd|a day|per day|nightly|bedtime|breakfast|dinner|morning|evening|at night)\b/.test(t)) return 1;
-    return null;
-  }
-
-  // Where a medication's bottle stands: doses left, days left (when the schedule says how
-  // often), and whether to warn. Warns at 7 days left, or 7 doses when the schedule is unclear.
-  function refillInfo(m) {
-    if (m.pills_total === null || m.pills_remaining === null) return { tracked: false };
-    const dosesLeft = Math.floor(m.pills_remaining / Math.max(1, m.pills_per_dose));
-    const perDay = dosesPerDay(m.schedule);
-    const days = perDay ? Math.floor(dosesLeft / perDay) : null;
-    const out = m.pills_remaining === 0;
-    const low = out || (days !== null ? days <= 7 : dosesLeft <= 7);
-    const urgent = out || (days !== null ? days <= 3 : dosesLeft <= 3);
-    return { tracked: true, dosesLeft, days, low, urgent, out };
-  }
-
-  function leftText(info) {
-    const doses = `${info.dosesLeft} dose${info.dosesLeft === 1 ? "" : "s"}`;
-    if (info.days === null) return `About ${doses} left`;
-    if (info.days === 0) return `Less than a day left (${doses})`;
-    return `About ${info.days} day${info.days === 1 ? "" : "s"} left (${doses})`;
-  }
+  const { refillInfo, leftText } = window.Refill;
 
   function steps(items) {
     return h("ol", { class: "steps" }, ...items.map((t) => h("li", {}, h("span", { text: t }))));
@@ -990,6 +962,111 @@
 
   // ----- settings -----
 
+  // ---------- notifications on this device ----------
+
+  const pushSupported = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+  const isIOS = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+
+  function keyBytes(base64Url) {
+    const pad = "=".repeat((4 - (base64Url.length % 4)) % 4);
+    const raw = atob((base64Url + pad).replace(/-/g, "+").replace(/_/g, "/"));
+    return Uint8Array.from(raw, (c) => c.charCodeAt(0));
+  }
+
+  // This device's browser subscription, if any (does not ask for permission).
+  async function deviceSubscription() {
+    const reg = await navigator.serviceWorker.getRegistration();
+    return reg ? reg.pushManager.getSubscription() : null;
+  }
+
+  // Called when logging out, so the next person on a shared device doesn't get this person's alerts.
+  async function forgetDevice() {
+    try {
+      if (!pushSupported()) return;
+      const sub = await deviceSubscription();
+      if (sub) await send("/api/push/unsubscribe", { endpoint: sub.endpoint });
+    } catch {}
+  }
+
+  function notificationsSection() {
+    const box = h("fieldset", { class: "field notify-field", hidden: true }, h("legend", {}, "Notifications on this device"));
+    const msg = h("p", { class: "hint", role: "status" });
+    const buttons = h("div", { class: "row-btns" });
+    box.append(msg, buttons);
+
+    const btn = (label, onClick, ghost = true) =>
+      h("button", { type: "button", class: "btn btn-sm " + (ghost ? "btn-ghost" : "btn-primary"), onClick: async (e) => {
+        e.currentTarget.disabled = true;
+        try { await onClick(); } catch (err) { msg.textContent = err.message || "Something went wrong."; }
+        render();
+      } }, label);
+
+    async function turnOn(cfg) {
+      const permission = await Notification.requestPermission();
+      if (permission !== "granted") throw new Error("Notifications weren't allowed. You can change this in your browser's site settings.");
+      const reg = await navigator.serviceWorker.register("/sw.js");
+      await navigator.serviceWorker.ready;
+      let sub = await reg.pushManager.getSubscription();
+      const subscribe = () => reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(cfg.public_key) });
+      try {
+        sub = sub || (await subscribe());
+      } catch {
+        if (sub) await sub.unsubscribe();
+        sub = await subscribe();
+      }
+      await send("/api/push/subscribe", { subscription: sub.toJSON() });
+      toast("Notifications are on");
+    }
+
+    async function turnOff() {
+      const sub = await deviceSubscription();
+      if (sub) {
+        await send("/api/push/unsubscribe", { endpoint: sub.endpoint });
+        await sub.unsubscribe();
+      }
+      toast("Notifications are off");
+    }
+
+    async function render() {
+      buttons.replaceChildren();
+      let cfg;
+      try { cfg = await api("/api/push/config"); } catch { return; }
+      if (!cfg.enabled) return; // not set up on this server: show nothing
+      box.hidden = false;
+      if (!pushSupported()) {
+        msg.textContent = isIOS()
+          ? "On an iPhone or iPad, first tap Share, then Add to Home Screen, and open Pet Care Passport from your Home Screen. Then you can turn notifications on here."
+          : "This browser can't show notifications from websites.";
+        return;
+      }
+      if (Notification.permission === "denied") {
+        msg.textContent = "Notifications are blocked for this site. Allow them in your browser's site settings, then come back here.";
+        return;
+      }
+      let on = false;
+      try {
+        const sub = await deviceSubscription();
+        on = sub ? (await send("/api/push/status", { endpoint: sub.endpoint })).subscribed : false;
+      } catch {}
+      if (on) {
+        msg.textContent = "On. You'll get a notification when someone else logs a dose for a pet you share, or when a bottle is running low.";
+        buttons.append(
+          btn("Send me a test", async () => {
+            const r = await send("/api/push/test", {});
+            msg.textContent = r.sent ? "Test sent. It should show up in a moment." : "Nothing was sent. Try turning notifications off and on again.";
+          }),
+          btn("Turn off", turnOff)
+        );
+      } else {
+        msg.textContent = "Get a notification when someone else logs a dose for a pet you share, or when a bottle is running low.";
+        buttons.append(btn("Turn on notifications", () => turnOn(cfg), false));
+      }
+    }
+
+    render();
+    return box;
+  }
+
   function changePassword() {
     openForm({
       title: "Change password",
@@ -1037,6 +1114,7 @@
               )
             )
           ),
+          notificationsSection(),
           h("div", { class: "dlg-section" }, h("span", { class: "label", text: "Email" }), h("p", { class: "readonly", text: u.email })),
           h("hr", { class: "dlg-divider" }),
           h("div", { class: "row-btns" },

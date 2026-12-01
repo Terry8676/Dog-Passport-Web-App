@@ -7,7 +7,8 @@
     "start": "node server/index.js",
     "test": "node --test \"test/**/*.test.js\"",
     "demo:seed": "node scripts/seed-demo.js",
-    "reset-password": "node scripts/reset-password.js"
+    "reset-password": "node scripts/reset-password.js",
+    "vapid": "node scripts/vapid-keys.js"
   },
   "engines": {
     "node": ">=22"
@@ -32,7 +33,8 @@
     "express-rate-limit": "^8.7.5",
     "helmet": "^8.3.0",
     "jsonwebtoken": "^9.0.3",
-    "pg": "^8.23.1"
+    "pg": "^8.23.1",
+    "web-push": "^3.6.7"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.1"

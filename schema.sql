@@ -75,3 +75,14 @@ CREATE TABLE feedback (
   created_at TIMESTAMPTZ DEFAULT now()
 );
 CREATE INDEX feedback_created_idx ON feedback (created_at DESC);
+
+-- Phones and browsers that asked to get notifications (one row per device).
+CREATE TABLE push_subscriptions (
+  id SERIAL PRIMARY KEY,
+  user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  endpoint TEXT NOT NULL UNIQUE,
+  p256dh TEXT NOT NULL,
+  auth TEXT NOT NULL,
+  created_at TIMESTAMPTZ DEFAULT now()
+);
+CREATE INDEX push_subscriptions_user_idx ON push_subscriptions (user_id);
