@@ -52,7 +52,13 @@ async function issueVerification(user) {
 }
 
 // Lets the sign-up page know whether to mention the confirmation email.
-router.get("/config", (req, res) => res.json({ verification_required: requireVerification() }));
+router.get("/config", (req, res) => {
+  const out = { verification_required: requireVerification() };
+  // Optional link to a longer survey (for example a Google Form), set by the site owner.
+  const form = (process.env.FEEDBACK_FORM_URL || "").trim();
+  if (/^https:\/\/[^\s"'<>]+$/.test(form) && form.length <= 500) out.feedback_form_url = form;
+  res.json(out);
+});
 
 router.post("/signup", limits.signup, async (req, res) => {
   const b = body(req);

@@ -934,6 +934,8 @@
     await renderDog();
   }
 
+  let feedbackFormUrl = null; // set from /api/auth/config when the site has a survey link
+
   function openFeedback() {
     openForm({
       title: "Send feedback",
@@ -942,6 +944,12 @@
       submit: "Send feedback",
       build(box) {
         const kinds = [["idea", "An idea"], ["bug", "Something's broken"], ["praise", "Something I like"], ["other", "Other"]];
+        if (feedbackFormUrl) {
+          box.append(
+            h("p", { class: "hint survey-link" }, "Prefer to answer a few questions? ",
+              h("a", { href: feedbackFormUrl, target: "_blank", rel: "noopener noreferrer", text: "Take the 2-minute survey" }))
+          );
+        }
         box.prepend(
           h("fieldset", { class: "field" },
             h("legend", {}, "What kind of feedback?"),
@@ -1144,6 +1152,7 @@
 
   $("profile-btn").addEventListener("click", openProfile);
   $("feedback-btn").addEventListener("click", openFeedback);
+  $("feedback-btn-mobile").addEventListener("click", openFeedback);
   $("settings-btn").addEventListener("click", openProfile);
 
   // ---------- start ----------
@@ -1152,6 +1161,7 @@
     try {
       const cfg = await api("/api/auth/config");
       $("signup-fine").hidden = cfg.verification_required === false;
+      feedbackFormUrl = cfg.feedback_form_url || null;
     } catch {}
     const params = new URLSearchParams(location.search);
     const token = params.get("verify");
