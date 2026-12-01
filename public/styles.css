@@ -350,3 +350,10 @@ textarea:focus-visible { outline: none; border-color: var(--focus); box-shadow: 
 .notify-field .hint { margin: 0 0 10px; }
 .notify-field .result { margin: 10px 0 0; color: var(--text); font-weight: 600; }
 .notify-field .result:empty { display: none; }
+
+/* make "Send feedback" easy to spot */
+.feedback-hl { border: 1px solid var(--accent); font-weight: 600; }
+.feedback-hl svg { width: 16px; height: 16px; }
+.feedback-btn.feedback-hl { padding-block: 10px; }
+.top-actions { display: flex; align-items: center; gap: 8px; }
+.survey-link { margin: 12px 0 0; }

@@ -64,6 +64,7 @@ Running the command again resets only these three accounts. Without `--confirm` 
 | `NODE_ENV` | in production | `production` |
 | `REQUIRE_EMAIL_VERIFICATION` | no | `false` skips email confirmation (new accounts are confirmed automatically and no email is sent). Anything else keeps it on. People who joined while it was off stay confirmed |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | for push notifications | Make the pair with `npm run vapid`. `VAPID_SUBJECT` is `mailto:` plus your email address. Without the keys, notifications are switched off and the Settings option is hidden |
+| `FEEDBACK_FORM_URL` | no | An `https://` link to a longer survey (for example a Google Form). When set, the Send feedback window shows a "Take the 2-minute survey" link |
 | `RESEND_API_KEY` or `BREVO_API_KEY` | when confirmation is on | Email provider key |
 | `MAIL_FROM_EMAIL` | with Brevo, or Resend with your own domain | Sender address |
 | `MAIL_FROM_NAME` | no | Defaults to "Pet Care Passport" |

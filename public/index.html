@@ -93,7 +93,10 @@
     <aside id="sidebar" class="sidebar">
       <div class="side-top">
         <div class="brand"><span class="brand-mark" data-icon="paw"></span><span class="brand-name">Pet Care Passport</span></div>
-        <button type="button" id="settings-btn" class="icon-btn mobile-only" aria-label="Settings"><span data-icon="gear"></span></button>
+        <div class="top-actions">
+          <button type="button" id="feedback-btn-mobile" class="btn btn-soft btn-sm feedback-hl mobile-only"><span data-icon="chat"></span>Feedback</button>
+          <button type="button" id="settings-btn" class="icon-btn mobile-only" aria-label="Settings"><span data-icon="gear"></span></button>
+        </div>
       </div>
 
       <div id="mode-switch" class="seg" role="tablist" aria-label="Which pets" hidden>
@@ -107,7 +110,7 @@
       <div id="side-actions" class="side-actions"></div>
 
       <div class="side-foot">
-        <button type="button" id="feedback-btn" class="btn btn-ghost btn-sm feedback-btn"><span data-icon="chat"></span>Send feedback</button>
+        <button type="button" id="feedback-btn" class="btn btn-soft btn-sm feedback-btn feedback-hl"><span data-icon="chat"></span>Send feedback</button>
         <button type="button" id="profile-btn" class="profile-btn">
           <span id="profile-avatar" class="avatar" aria-hidden="true"></span>
           <span class="profile-text"><strong id="profile-name"></strong><small>Settings</small></span>
