@@ -25,7 +25,8 @@ each dose was given, skipped, or couldn't be given, and the pill count goes down
 - **Feedback button.** Anyone logged in can send feedback, saved for the app's owner to read.
 - **Appearance.** Light by default, with Dark and "Match my device" in Settings. Works on phones.
 - **Push notifications (optional).** Turn them on per device in Settings. Everyone else on a pet's care team gets a notification when a dose is given, skipped or couldn't be given, and when a bottle is running low or runs out. Works on Android and desktop browsers, and on iPhones once the site is added to the Home Screen. Off until the keys below are set.
-- **Email confirmation (optional).** Single-use, 24-hour links through Resend or Brevo. It is switched off with `REQUIRE_EMAIL_VERIFICATION=false`, and can be turned on whenever email is set up.
+- **Email confirmation.** New accounts confirm their email with a single-use, 24-hour link sent through Brevo (Resend is also supported). It is on in the live site and can be switched off with `REQUIRE_EMAIL_VERIFICATION=false`.
+  > **Heads up:** the confirmation email is sent from a personal Gmail address, because the project doesn't have its own domain. Some mail providers may put it in **spam, Junk, Promotions or another folder**. If it doesn't show up within a minute or two, check those folders, then use **Resend** on the "check your email" screen. The demo accounts below are already confirmed and don't need email.
 
 ## Try it with demo accounts
 Run `npm run demo:seed -- --confirm` against a database to create three demo accounts with sample pets,
@@ -94,6 +95,7 @@ ORDER BY f.created_at DESC;
 - Medication data is sensitive. This is an early preview and not medical advice.
 
 ## Known limitations
+- Confirmation emails come from a Gmail address (no custom domain yet), so they can be filtered to spam or another folder. Sending from your own domain with SPF/DKIM set up in Brevo or Resend would fix this.
 - No "forgot password" email yet (it needs email set up first). Logged-in people can change their password in Settings. In the meantime the owner of the app can reset an account with `npm run reset-password -- someone@example.com --confirm`, which prints a new password. Without `--confirm` it only checks that the account exists.
 - Dose schedules are free text, so there are no reminders, "next dose due" or "missed dose" notifications yet. Those need real dose times and a scheduler.
 - Notifications show the pet and medication names on the lock screen. Anyone who doesn't want that can leave them off.
