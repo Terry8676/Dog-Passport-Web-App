@@ -1,6 +1,8 @@
 const express = require("express");
 const pool = require("../db");
 const { toId, parseCount } = require("../access");
+const push = require("../push");
+const { refillInfo, leftText } = require("../../public/refill");
 const router = express.Router();
 
 const STATUSES = ["given", "skipped", "unable"];
@@ -47,6 +49,40 @@ router.get("/:id/logs", async (req, res) => {
   }
 });
 
+// Sends the "dose logged" and "running low" notifications to everyone else on the care team.
+function announceDose(user, med, status, used) {
+  const who = user.name || "Someone";
+  const verb = { given: "gave", skipped: "skipped", unable: "couldn't give" }[status];
+  const jobs = [
+    push.teamExcept(med.dog_id, user.id).then((ids) =>
+      push.notifyUsers(ids, {
+        title: `${med.pet_name}: ${med.name}`,
+        body: `${who} ${verb} ${med.name} for ${med.pet_name}.`,
+        tag: `dose-${med.id}`,
+        url: "/",
+      })
+    ),
+  ];
+  // Warn once when this dose takes the bottle into "low", and again when it runs out.
+  if (used > 0) {
+    const before = refillInfo(med);
+    const after = refillInfo({ ...med, pills_remaining: med.pills_remaining - used });
+    if (after.tracked && ((after.low && !before.low) || (after.out && !before.out))) {
+      jobs.push(
+        push.teamExcept(med.dog_id, user.id).then((ids) =>
+          push.notifyUsers(ids, {
+            title: `${med.name} is ${after.out ? "out" : "running low"}`,
+            body: after.out ? `${med.pet_name} has no ${med.name} left. Time to refill.` : `${med.pet_name}: ${leftText(after).toLowerCase()}. Time to refill soon.`,
+            tag: `low-${med.id}`,
+            url: "/",
+          })
+        )
+      );
+    }
+  }
+  Promise.all(jobs).catch((err) => console.error("Notification error:", err.message));
+}
+
 // Record given / skipped / unable (owner or sitter); subtracts pills when given
 router.post("/:id/logs", async (req, res) => {
   const medId = toId(req.params.id);
@@ -64,7 +100,8 @@ router.post("/:id/logs", async (req, res) => {
     // FOR UPDATE locks this medication until we finish, so two people tapping
     // "Given" at the same moment can't both read the same pill count.
     const found = await client.query(
-      `SELECT m.id, m.pills_per_dose, m.pills_remaining
+      `SELECT m.id, m.dog_id, m.name, m.schedule, m.pills_total, m.pills_per_dose, m.pills_remaining,
+              (SELECT d.name FROM dogs d WHERE d.id = m.dog_id) AS pet_name
        FROM medications m
        JOIN dog_members dm ON dm.dog_id = m.dog_id AND dm.user_id = $2
        WHERE m.id = $1
@@ -95,6 +132,9 @@ router.post("/:id/logs", async (req, res) => {
       [medId, b.status, note, req.user.id, used]
     );
     await client.query("COMMIT");
+
+    // Tell the rest of the care team, without making this request wait for it.
+    announceDose(req.user, med, b.status, used);
 
     res.status(201).json({
       ...log.rows[0],

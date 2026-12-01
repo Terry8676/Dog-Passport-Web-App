@@ -28,6 +28,9 @@ function checkConfig() {
     console.error("Cannot start:\n - " + problems.join("\n - "));
     process.exit(1);
   }
+  if (isProd() && !(process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY)) {
+    console.warn("NOTE: VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY are not set, so push notifications are switched off.");
+  }
   if (!requireVerification()) {
     console.warn("NOTE: REQUIRE_EMAIL_VERIFICATION=false. New accounts are confirmed automatically and no email is sent.");
   } else if (isProd() && !process.env.RESEND_API_KEY && !process.env.BREVO_API_KEY) {

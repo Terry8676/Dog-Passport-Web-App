@@ -346,3 +346,5 @@ textarea:focus-visible { outline: none; border-color: var(--focus); box-shadow: 
 .steps li { counter-increment: step; display: flex; align-items: flex-start; gap: 12px; color: var(--text); }
 .steps li::before { content: counter(step); flex: none; width: 28px; height: 28px; border-radius: 50%; background: var(--accent-soft); color: var(--accent-text); font-weight: 700; font-size: 14px; display: flex; align-items: center; justify-content: center; }
 .steps li span { padding-top: 3px; }
+
+.notify-field .hint { margin: 0 0 10px; }

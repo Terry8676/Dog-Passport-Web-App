@@ -50,3 +50,19 @@ describe("2026-11-30 feedback migration", () => {
     assert.equal(rows[0].n, 1);
   });
 });
+
+describe("2026-11-30 push migration", () => {
+  it("adds the subscriptions table, can be run twice, and follows users when deleted", async () => {
+    const db = await newDb(["test/fixtures/legacy-schema.sql"]);
+    const fs = require("node:fs");
+    await db.exec(fs.readFileSync("migrations/2026-11-29_verification_and_roles.sql", "utf8"));
+    await db.exec(fs.readFileSync("migrations/2026-11-30_push.sql", "utf8"));
+    await db.exec(fs.readFileSync("migrations/2026-11-30_push.sql", "utf8"));
+    await db.exec("INSERT INTO users (email, password_hash, display_name) VALUES ('p@example.com','x','P')");
+    await db.exec("INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth) VALUES (1, 'https://e.example.com/1', 'a', 'b')");
+    await assert.rejects(db.query("INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth) VALUES (1, 'https://e.example.com/1', 'a', 'b')"), "endpoints are unique");
+    await db.exec("DELETE FROM users WHERE id = 1");
+    const { rows } = await db.query("SELECT count(*)::int AS n FROM push_subscriptions");
+    assert.equal(rows[0].n, 0);
+  });
+});

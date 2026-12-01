@@ -22,6 +22,8 @@ app.use(
         fontSrc: ["'self'"],
         imgSrc: ["'self'", "data:"],
         connectSrc: ["'self'"],
+        workerSrc: ["'self'"],
+        manifestSrc: ["'self'"],
         objectSrc: ["'none'"],
         baseUri: ["'self'"],
         formAction: ["'self'"],
@@ -52,6 +54,7 @@ app.use("/api/auth", require("./routes/auth"));
 app.use("/api/dogs", requireVerified, require("./routes/dogs"));
 app.use("/api/meds", requireVerified, require("./routes/meds"));
 app.use("/api/feedback", limits.feedback, requireUser, require("./routes/feedback"));
+app.use("/api/push", limits.push, requireUser, require("./routes/push"));
 app.use("/api/invites", limits.redeem, requireVerified, require("./routes/invites"));
 
 app.use("/api", (req, res) => res.status(404).json({ error: "Not found" }));

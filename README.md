@@ -24,6 +24,7 @@ each dose was given, skipped, or couldn't be given, and the pill count goes down
 - **First-run guide.** New accounts see a short three-step guide.
 - **Feedback button.** Anyone logged in can send feedback, saved for the app's owner to read.
 - **Appearance.** Light by default, with Dark and "Match my device" in Settings. Works on phones.
+- **Push notifications (optional).** Turn them on per device in Settings. Everyone else on a pet's care team gets a notification when a dose is given, skipped or couldn't be given, and when a bottle is running low or runs out. Works on Android and desktop browsers, and on iPhones once the site is added to the Home Screen. Off until the keys below are set.
 - **Email confirmation (optional).** Single-use, 24-hour links through Resend or Brevo. It is switched off with `REQUIRE_EMAIL_VERIFICATION=false`, and can be turned on whenever email is set up.
 
 ## Try it with demo accounts
@@ -61,6 +62,7 @@ Running the command again resets only these three accounts. Without `--confirm` 
 | `APP_URL` | in production | Your public `https://` address, used in emailed links |
 | `NODE_ENV` | in production | `production` |
 | `REQUIRE_EMAIL_VERIFICATION` | no | `false` skips email confirmation (new accounts are confirmed automatically and no email is sent). Anything else keeps it on. People who joined while it was off stay confirmed |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | for push notifications | Make the pair with `npm run vapid`. `VAPID_SUBJECT` is `mailto:` plus your email address. Without the keys, notifications are switched off and the Settings option is hidden |
 | `RESEND_API_KEY` or `BREVO_API_KEY` | when confirmation is on | Email provider key |
 | `MAIL_FROM_EMAIL` | with Brevo, or Resend with your own domain | Sender address |
 | `MAIL_FROM_NAME` | no | Defaults to "Pet Care Passport" |
@@ -76,7 +78,7 @@ ORDER BY f.created_at DESC;
 
 ## Project layout
 - `server/` Express app (`app.js`), routes, auth, mail, security helpers, demo data
-- `public/` the website (`index.html`, `styles.css`, `app.js`, `theme.js`, `fonts/`)
+- `public/` the website (`index.html`, `styles.css`, `app.js`, `theme.js`, `refill.js` shared with the server, `sw.js` shows notifications, `manifest.webmanifest`, `icons/`, `fonts/`)
 - `schema.sql` schema for a **new** database
 - `migrations/` one-off upgrade scripts for an **existing** database. Run them in the Neon SQL Editor, in date order, before deploying the matching code
 - `scripts/seed-demo.js` demo data (`npm run demo:seed`)
@@ -93,6 +95,7 @@ ORDER BY f.created_at DESC;
 
 ## Known limitations
 - No "forgot password" email yet (it needs email set up first). Logged-in people can change their password in Settings. In the meantime the owner of the app can reset an account with `npm run reset-password -- someone@example.com --confirm`, which prints a new password. Without `--confirm` it only checks that the account exists.
-- Dose schedules are free text, so there are no reminders or "next dose due" yet.
+- Dose schedules are free text, so there are no reminders, "next dose due" or "missed dose" notifications yet. Those need real dose times and a scheduler.
+- Notifications show the pet and medication names on the lock screen. Anyone who doesn't want that can leave them off.
 - Undoing an entry deletes it (there is no audit trail of undone entries).
 - Pet photos, species and vet details are not stored yet.
