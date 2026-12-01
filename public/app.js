@@ -990,14 +990,17 @@
 
   function notificationsSection() {
     const box = h("fieldset", { class: "field notify-field", hidden: true }, h("legend", {}, "Notifications on this device"));
-    const msg = h("p", { class: "hint", role: "status" });
+    const msg = h("p", { class: "hint" });
     const buttons = h("div", { class: "row-btns" });
-    box.append(msg, buttons);
+    // Result of the last button press. Kept apart from `msg` so redrawing the section doesn't wipe it.
+    const result = h("p", { class: "hint result", role: "status" });
+    box.append(msg, buttons, result);
 
     const btn = (label, onClick, ghost = true) =>
       h("button", { type: "button", class: "btn btn-sm " + (ghost ? "btn-ghost" : "btn-primary"), onClick: async (e) => {
         e.currentTarget.disabled = true;
-        try { await onClick(); } catch (err) { msg.textContent = err.message || "Something went wrong."; }
+        result.textContent = "";
+        try { await onClick(); } catch (err) { result.textContent = err.message || "Something went wrong."; }
         render();
       } }, label);
 
@@ -1053,7 +1056,9 @@
         buttons.append(
           btn("Send me a test", async () => {
             const r = await send("/api/push/test", {});
-            msg.textContent = r.sent ? "Test sent. It should show up in a moment." : "Nothing was sent. Try turning notifications off and on again.";
+            result.textContent = r.sent
+              ? "Test sent. It should appear in a moment. If it doesn't, check that notifications are allowed for your browser in your computer or phone settings, and that Do Not Disturb is off."
+              : "Nothing was sent. Try turning notifications off and on again.";
           }),
           btn("Turn off", turnOff)
         );
