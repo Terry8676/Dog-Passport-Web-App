@@ -128,6 +128,8 @@
   function showView(id) {
     VIEWS.forEach((v) => ($(v).hidden = v !== id));
     if (id !== "verify-view") stopCooldown();
+    // Light by default until someone is logged in; their saved theme applies inside the app only.
+    if (id !== "loading-view" && window.Theme) window.Theme.scope(id === "app");
   }
 
   // ----- log in / create account -----
